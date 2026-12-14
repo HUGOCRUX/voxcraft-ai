@@ -1,0 +1,86 @@
+name: Build & Validate VoxCraft AI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform_name: Windows
+            pluginval_url: https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip
+          - os: macos-latest
+            platform_name: macOS
+            pluginval_url: https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_macOS.zip
+          - os: ubuntu-latest
+            platform_name: Linux
+            pluginval_url: https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Linux.zip
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libasound2-dev libcurl4-openssl-dev libx11-dev libxrandr-dev \
+            libxinerama-dev libxcursor-dev libxcomposite-dev libfreetype-dev \
+            libfontconfig1-dev libgl1-mesa-dev libglu1-mesa-dev xvfb ninja-build
+
+      - name: Configure CMake (Windows)
+        if: runner.os == 'Windows'
+        run: cmake -B build -A x64
+
+      - name: Configure CMake (macOS)
+        if: runner.os == 'macOS'
+        run: cmake -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+
+      - name: Configure CMake (Linux)
+        if: runner.os == 'Linux'
+        run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build Release
+        run: cmake --build build --config Release --parallel
+
+      - name: Run Unit & DSP Tests
+        run: |
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            xvfb-run -a ctest --test-dir build -C Release --output-on-failure
+          else
+            ctest --test-dir build -C Release --output-on-failure
+          fi
+        shell: bash
+
+      - name: Validate VST3 (and AU on macOS) with pluginval
+        run: |
+          mkdir -p tools
+          curl -sL "${{ matrix.pluginval_url }}" -o tools/pluginval.zip
+          unzip -q tools/pluginval.zip -d tools
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            ./tools/pluginval.exe --strictness-level 8 --validate "build/VoxCraftAI_artefacts/Release/VST3/VoxCraft AI.vst3"
+          elif [ "${{ runner.os }}" = "macOS" ]; then
+            ./tools/pluginval.app/Contents/MacOS/pluginval --strictness-level 8 --validate "build/VoxCraftAI_artefacts/Release/VST3/VoxCraft AI.vst3"
+            ./tools/pluginval.app/Contents/MacOS/pluginval --strictness-level 8 --validate "build/VoxCraftAI_artefacts/Release/AU/VoxCraft AI.component"
+          else
+            xvfb-run -a ./tools/pluginval --strictness-level 8 --validate "build/VoxCraftAI_artefacts/Release/VST3/VoxCraft AI.vst3"
+          fi
+        shell: bash
+
+      - name: Upload Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoxCraftAI-${{ matrix.platform_name }}
+          path: |
+            build/VoxCraftAI_artefacts/Release/VST3/**
+            build/VoxCraftAI_artefacts/Release/AU/**
+            build/VoxCraftAI_artefacts/Release/Standalone/**

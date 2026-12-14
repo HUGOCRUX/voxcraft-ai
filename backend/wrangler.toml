@@ -1,0 +1,15 @@
+name = "voxcraft-ai-proxy"
+main = "src/worker.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+AI_PROVIDER = "openai"
+OPENAI_MODEL = "gpt-4.1-mini"
+GEMINI_MODEL = "gemini-2.5-flash"
+ANTHROPIC_MODEL = "claude-sonnet-4-6"
+REQUIRE_LICENSE = "false"
+
+# Optional KV namespace for commercial license keys:
+# [[kv_namespaces]]
+# binding = "LICENSES"
+# id = "YOUR_KV_NAMESPACE_ID"
