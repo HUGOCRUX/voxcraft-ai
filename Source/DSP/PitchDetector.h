@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
+#include <cstdint>
 #include <vector>
 
 namespace voxcraft::dsp
@@ -23,16 +25,14 @@ public:
     {
         sampleRate = std::max(8000.0, newSampleRate);
         const int scale = (sampleRate > 64000.0) ? 2 : 1;
-        windowSize = 2048 * scale;
-        hopSize    = 128 * scale;
+        windowSize = 1920 * scale; // ~40 ms @ 48 kHz (covers down to 55 Hz with fast 2 ms hops)
+        hopSize    = 96 * scale;   // ~2 ms hop
 
         ringBuffer.assign(static_cast<size_t>(windowSize), 0.0f);
         analysisFrame.assign(static_cast<size_t>(windowSize), 0.0f);
         yinBuffer.assign(static_cast<size_t>(windowSize / 2), 0.0f);
 
-        minLag = std::max(4, static_cast<int>(std::floor(sampleRate / 1150.0)));
-        maxLag = std::min(windowSize / 2 - 2, static_cast<int>(std::ceil(sampleRate / 58.0)));
-
+        updateRangeFromVoiceType();
         reset();
     }
 
@@ -47,6 +47,16 @@ public:
         octaveHoldCounter = 0;
         lastEstimate = {};
         chromaHistogram.fill(0.0f);
+    }
+
+    void setVoiceType(int voiceType) noexcept
+    {
+        const int clamped = std::clamp(voiceType, 0, 3);
+        if (voiceTypeAtomic.load(std::memory_order_relaxed) != clamped)
+        {
+            voiceTypeAtomic.store(clamped, std::memory_order_relaxed);
+            updateRangeFromVoiceType();
+        }
     }
 
     void pushSamples(const float* monoSamples, int numSamples)
@@ -74,51 +84,77 @@ public:
 
     void resetChromaHistogram() noexcept { chromaHistogram.fill(0.0f); }
 
-    static float hzToMidi(float hz) noexcept
+    static float hzToMidi(float hz, float refA4Hz = 440.0f) noexcept
     {
         if (hz <= 10.0f)
             return 0.0f;
-        return 69.0f + 12.0f * std::log2(hz / 440.0f);
+        return 69.0f + 12.0f * std::log2(hz / std::max(380.0f, refA4Hz));
     }
 
-    static float midiToHz(float midi) noexcept
+    static float midiToHz(float midi, float refA4Hz = 440.0f) noexcept
     {
-        return 440.0f * std::pow(2.0f, (midi - 69.0f) / 12.0f);
+        return std::max(380.0f, refA4Hz) * std::pow(2.0f, (midi - 69.0f) / 12.0f);
     }
 
-    static float snapMidiToScale(float midiNote, int keyIndex, int scaleIndex) noexcept
+    static bool isMidiInScale(int midiInt,
+                              int keyIndex,
+                              int scaleIndex,
+                              uint16_t customMask = 0x0FFF) noexcept
+    {
+        if (scaleIndex <= 0)
+            return true;
+
+        if (scaleIndex >= 10)
+        {
+            const uint16_t mask = static_cast<uint16_t>(customMask & 0x0FFFu);
+            if (mask == 0u)
+                return true;
+            const int absPc = ((midiInt % 12) + 12) % 12;
+            return (mask & static_cast<uint16_t>(1u << absPc)) != 0u;
+        }
+
+        // Scale interval tables relative to keyIndex:
+        // 1 Major, 2 Minor, 3 Harmonic Min, 4 Melodic Min, 5 Pentatonic Maj,
+        // 6 Pentatonic Min, 7 Blues, 8 Dorian, 9 Mixolydian
+        static constexpr std::array<uint16_t, 10> kScaleMasks {{
+            0b111111111111, // 0 Chromatic (12)
+            0b101010110101, // 1 Major: 0,2,4,5,7,9,11
+            0b010110101101, // 2 Minor: 0,2,3,5,7,8,10
+            0b100110101101, // 3 Harmonic Min: 0,2,3,5,7,8,11
+            0b101010101101, // 4 Melodic Min: 0,2,3,5,7,9,11
+            0b001010010101, // 5 Pentatonic Maj: 0,2,4,7,9
+            0b010010101001, // 6 Pentatonic Min: 0,3,5,7,10
+            0b010011101001, // 7 Blues: 0,3,5,6,7,10
+            0b011010101101, // 8 Dorian: 0,2,3,5,7,9,10
+            0b011010110101  // 9 Mixolydian: 0,2,4,5,7,9,10
+        }};
+
+        const uint16_t mask = kScaleMasks[static_cast<size_t>(std::clamp(scaleIndex, 0, 9))];
+        const int pc = ((midiInt - keyIndex) % 12 + 12) % 12;
+        return (mask & static_cast<uint16_t>(1u << pc)) != 0u;
+    }
+
+    static float snapMidiToScale(float midiNote,
+                                 int keyIndex,
+                                 int scaleIndex,
+                                 uint16_t customMask = 0x0FFF) noexcept
     {
         if (midiNote <= 0.0f)
             return midiNote;
 
-        // scaleIndex: 0 = Chromatic, 1 = Major, 2 = Minor
-        static constexpr std::array<int, 7> majorIntervals { 0, 2, 4, 5, 7, 9, 11 };
-        static constexpr std::array<int, 7> minorIntervals { 0, 2, 3, 5, 7, 8, 10 };
-
-        if (scaleIndex == 0)
+        if (scaleIndex <= 0)
             return std::round(midiNote);
 
-        const auto& intervals = (scaleIndex == 1) ? majorIntervals : minorIntervals;
         const int baseNote = static_cast<int>(std::floor(midiNote));
-
-        float bestMidi = midiNote;
+        float bestMidi = std::round(midiNote);
         float bestDist = 100.0f;
 
-        for (int candidate = baseNote - 3; candidate <= baseNote + 3; ++candidate)
+        // Wide +-11 search guarantees finding closest active degree even in sparse 5-note/custom scales
+        for (int candidate = baseNote - 11; candidate <= baseNote + 12; ++candidate)
         {
-            int pc = ((candidate - keyIndex) % 12 + 12) % 12;
-            bool inScale = false;
-            for (int iv : intervals)
+            if (isMidiInScale(candidate, keyIndex, scaleIndex, customMask))
             {
-                if (pc == iv)
-                {
-                    inScale = true;
-                    break;
-                }
-            }
-            if (inScale)
-            {
-                float d = std::abs(static_cast<float>(candidate) - midiNote);
+                const float d = std::abs(static_cast<float>(candidate) - midiNote);
                 if (d < bestDist)
                 {
                     bestDist = d;
@@ -129,32 +165,20 @@ public:
         return bestMidi;
     }
 
-    static bool isMidiInScale(int midiInt, int keyIndex, int scaleIndex) noexcept
-    {
-        if (scaleIndex == 0)
-            return true;
-        static constexpr std::array<int, 7> majorIntervals { 0, 2, 4, 5, 7, 9, 11 };
-        static constexpr std::array<int, 7> minorIntervals { 0, 2, 3, 5, 7, 8, 10 };
-        const auto& intervals = (scaleIndex == 1) ? majorIntervals : minorIntervals;
-        const int pc = ((midiInt - keyIndex) % 12 + 12) % 12;
-        for (int iv : intervals)
-            if (pc == iv) return true;
-        return false;
-    }
-
     static float snapMidiToScaleWithHysteresis(float midiNote,
                                                int keyIndex,
                                                int scaleIndex,
+                                               uint16_t customMask,
                                                float& lastSnappedMidi,
-                                               float hysteresisSemitones = 0.18f) noexcept
+                                               float hysteresisSemitones = 0.16f) noexcept
     {
         if (midiNote <= 0.0f)
             return midiNote;
 
-        const float bestMidi = snapMidiToScale(midiNote, keyIndex, scaleIndex);
+        const float bestMidi = snapMidiToScale(midiNote, keyIndex, scaleIndex, customMask);
         if (lastSnappedMidi <= 0.0f
             || std::abs(midiNote - lastSnappedMidi) > 2.5f
-            || ! isMidiInScale(static_cast<int>(std::round(lastSnappedMidi)), keyIndex, scaleIndex))
+            || ! isMidiInScale(static_cast<int>(std::round(lastSnappedMidi)), keyIndex, scaleIndex, customMask))
         {
             lastSnappedMidi = bestMidi;
             return bestMidi;
@@ -168,10 +192,50 @@ public:
         return lastSnappedMidi;
     }
 
+    // Legacy 4/5-arg overload compatibility
+    static float snapMidiToScaleWithHysteresis(float midiNote,
+                                               int keyIndex,
+                                               int scaleIndex,
+                                               float& lastSnappedMidi,
+                                               float hysteresisSemitones = 0.16f) noexcept
+    {
+        return snapMidiToScaleWithHysteresis(midiNote, keyIndex, scaleIndex, 0x0FFF, lastSnappedMidi, hysteresisSemitones);
+    }
+
 private:
+    void updateRangeFromVoiceType() noexcept
+    {
+        if (windowSize <= 0)
+            return;
+
+        switch (voiceTypeAtomic.load(std::memory_order_relaxed))
+        {
+            case 1: // Soprano
+                minFreqHz = 165.0f;
+                maxFreqHz = 1200.0f;
+                break;
+            case 2: // Alto / Tenor
+                minFreqHz = 95.0f;
+                maxFreqHz = 780.0f;
+                break;
+            case 3: // Low Male
+                minFreqHz = 55.0f;
+                maxFreqHz = 420.0f;
+                break;
+            default: // Auto
+                minFreqHz = 58.0f;
+                maxFreqHz = 1120.0f;
+                break;
+        }
+
+        minLag = std::max(4, static_cast<int>(std::floor(sampleRate / static_cast<double>(maxFreqHz))));
+        maxLag = std::min(windowSize / 2 - 2, static_cast<int>(std::ceil(sampleRate / static_cast<double>(minFreqHz))));
+        if (maxLag <= minLag)
+            maxLag = std::min(windowSize / 2 - 2, minLag + 32);
+    }
+
     void analyzeLatestWindow()
     {
-        // Linearize circular buffer and compute RMS + ZCR before fundamental pre-filtering
         double sumSq = 0.0;
         int zcr = 0;
         float prevRaw = 0.0f;
@@ -186,7 +250,7 @@ private:
         }
 
         const float rms = static_cast<float>(std::sqrt(sumSq / static_cast<double>(windowSize)));
-        if (rms < 0.0022f) // silence floor
+        if (rms < 0.0022f)
         {
             lastEstimate.voiced = false;
             lastEstimate.confidence = 0.0f;
@@ -194,17 +258,18 @@ private:
         }
 
         const float zcrNorm = static_cast<float>(zcr) / static_cast<float>(windowSize);
-        if (zcrNorm > 0.36f) // high-frequency unvoiced sibilance / breath
+        if (zcrNorm > 0.30f) // tight unvoiced sibilant/breath guard
         {
             lastEstimate.voiced = false;
             lastEstimate.confidence = 0.1f;
             return;
         }
 
-        // Stateless per-window vocal fundamental pre-filter (50 Hz HPF + 1250 Hz LPF)
-        // Reduces sub-rumble & harmonic confusion inside YIN without altering audio buffer
-        const float hpAlpha = std::exp(-2.0f * 3.14159265f * 50.0f / static_cast<float>(sampleRate));
-        const float lpAlpha = 1.0f - std::exp(-2.0f * 3.14159265f * 1250.0f / static_cast<float>(sampleRate));
+        // Stateless vocal fundamental pre-filter matched to active range
+        const float hpCut = std::max(45.0f, minFreqHz * 0.85f);
+        const float lpCut = std::min(static_cast<float>(sampleRate * 0.42), maxFreqHz * 1.15f);
+        const float hpAlpha = std::exp(-2.0f * 3.14159265f * hpCut / static_cast<float>(sampleRate));
+        const float lpAlpha = 1.0f - std::exp(-2.0f * 3.14159265f * lpCut / static_cast<float>(sampleRate));
         float hpState = analysisFrame[0];
         float lpState = 0.0f;
         for (int i = 0; i < windowSize; ++i)
@@ -243,7 +308,7 @@ private:
         }
 
         int bestTau = -1;
-        const float yinThreshold = 0.16f;
+        const float yinThreshold = 0.15f;
         for (int tau = minLag; tau <= maxLag; ++tau)
         {
             if (yinBuffer[static_cast<size_t>(tau)] < yinThreshold)
@@ -255,7 +320,6 @@ private:
             }
         }
 
-        // Fallback to global minimum
         float minVal = 1.0f;
         if (bestTau < 0)
         {
@@ -267,7 +331,7 @@ private:
                     bestTau = tau;
                 }
             }
-            if (minVal > 0.36f)
+            if (minVal > 0.34f)
             {
                 lastEstimate.voiced = false;
                 lastEstimate.confidence = std::clamp(1.0f - minVal, 0.0f, 1.0f);
@@ -292,7 +356,7 @@ private:
         }
 
         const float freq = static_cast<float>(sampleRate / static_cast<double>(refinedTau));
-        if (freq < 58.0f || freq > 1150.0f || ! std::isfinite(freq))
+        if (freq < minFreqHz * 0.9f || freq > maxFreqHz * 1.1f || ! std::isfinite(freq))
         {
             lastEstimate.voiced = false;
             lastEstimate.confidence = 0.0f;
@@ -321,27 +385,28 @@ private:
             octaveHoldCounter = 0;
         }
 
+        // Fast 3-point median filter prevents note-onset lag while suppressing spikes
         medianRing[static_cast<size_t>(medianIdx)] = rawMidi;
-        medianIdx = (medianIdx + 1) % 5;
+        medianIdx = (medianIdx + 1) % 3;
 
         float stableMidi = rawMidi;
         int validCount = 0;
-        std::array<float, 5> vals {};
+        std::array<float, 3> vals {};
         for (float v : medianRing)
         {
             if (v > 0.0f)
                 vals[static_cast<size_t>(validCount++)] = v;
         }
-        if (validCount >= 3)
+        if (validCount == 3)
         {
-            std::sort(vals.begin(), vals.begin() + validCount);
-            stableMidi = vals[static_cast<size_t>(validCount / 2)];
+            std::sort(vals.begin(), vals.end());
+            stableMidi = vals[1];
         }
 
         lastEstimate.frequencyHz = midiToHz(stableMidi);
         lastEstimate.midiNote    = stableMidi;
         lastEstimate.confidence  = confidence;
-        lastEstimate.voiced      = confidence > 0.54f;
+        lastEstimate.voiced      = confidence > 0.58f;
 
         if (lastEstimate.voiced)
         {
@@ -353,10 +418,13 @@ private:
     }
 
     double sampleRate = 48000.0;
-    int windowSize = 2048;
-    int hopSize = 128;
-    int minLag = 40;
+    int windowSize = 1920;
+    int hopSize = 96;
+    float minFreqHz = 58.0f;
+    float maxFreqHz = 1120.0f;
+    int minLag = 42;
     int maxLag = 850;
+    std::atomic<int> voiceTypeAtomic { 0 };
 
     std::vector<float> ringBuffer;
     std::vector<float> analysisFrame;
@@ -364,7 +432,7 @@ private:
     int writePos = 0;
     int samplesSinceHop = 0;
 
-    std::array<float, 5> medianRing { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
+    std::array<float, 3> medianRing { 0.0f, 0.0f, 0.0f };
     int medianIdx = 0;
     float lastStableVoicedMidi = 0.0f;
     int octaveHoldCounter = 0;

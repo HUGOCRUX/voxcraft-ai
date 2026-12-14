@@ -48,12 +48,13 @@ public:
 
     void paint(juce::Graphics& g) override
     {
+        const auto th = currentTheme();
         auto b = getLocalBounds().toFloat();
-        juce::ColourGradient bg(palette::bgInput.brighter(0.03f), b.getX(), b.getY(),
-                                palette::bgDeep, b.getX(), b.getBottom(), false);
+        juce::ColourGradient bg(th.bgInput.brighter(0.03f), b.getX(), b.getY(),
+                                th.bgDeep, b.getX(), b.getBottom(), false);
         g.setGradientFill(bg);
         g.fillRoundedRectangle(b, 9.0f);
-        g.setColour(palette::borderLight.withAlpha(0.7f));
+        g.setColour(th.borderLight.withAlpha(0.7f));
         g.drawRoundedRectangle(b.reduced(0.5f), 9.0f, 1.0f);
 
         auto plot = b.reduced(10.0f, 12.0f);
@@ -66,9 +67,9 @@ public:
         for (float f : gridFreqs)
         {
             const float x = freqToX(f, plot);
-            g.setColour(palette::border.withAlpha(0.45f));
+            g.setColour(th.border.withAlpha(0.45f));
             g.drawVerticalLine(static_cast<int>(x), plot.getY(), plot.getBottom());
-            g.setColour(palette::textDim);
+            g.setColour(th.textDim);
             const juce::String txt = (f >= 1000.0f) ? (juce::String(static_cast<int>(f / 1000.0f)) + "k") : juce::String(static_cast<int>(f));
             g.drawText(txt, static_cast<int>(x) - 14, static_cast<int>(plot.getBottom()) - 12, 28, 12, juce::Justification::centred);
         }
@@ -76,11 +77,11 @@ public:
         for (float db : { -12.0f, -6.0f, 0.0f, 6.0f, 12.0f })
         {
             const float y = dbToY(db, plot);
-            g.setColour(db == 0.0f ? palette::borderLight.withAlpha(0.75f) : palette::border.withAlpha(0.32f));
+            g.setColour(db == 0.0f ? th.borderLight.withAlpha(0.75f) : th.border.withAlpha(0.32f));
             g.drawHorizontalLine(static_cast<int>(y), plot.getX(), plot.getRight());
             if (db != -12.0f)
             {
-                g.setColour(palette::textDim.withAlpha(0.75f));
+                g.setColour(th.textDim.withAlpha(0.75f));
                 g.drawText((db > 0.0f ? "+" : "") + juce::String(static_cast<int>(db)),
                            static_cast<int>(plot.getX()) + 2, static_cast<int>(y) - 11, 24, 11, juce::Justification::left);
             }
@@ -107,7 +108,7 @@ public:
                 if (i == 0) prePath.startNewSubPath(x, y);
                 else        prePath.lineTo(x, y);
             }
-            g.setColour(palette::textMuted.withAlpha(0.24f));
+            g.setColour(th.textMuted.withAlpha(0.24f));
             g.strokePath(prePath, juce::PathStrokeType(1.1f));
         }
 
@@ -136,11 +137,11 @@ public:
             specFill.lineTo(plot.getX(), plot.getBottom());
             specFill.closeSubPath();
 
-            juce::ColourGradient specGrad(palette::accentTune.withAlpha(0.32f), plot.getX(), plot.getY(),
-                                          palette::accentTune.withAlpha(0.02f), plot.getX(), plot.getBottom(), false);
+            juce::ColourGradient specGrad(th.accentTune.withAlpha(0.32f), plot.getX(), plot.getY(),
+                                          th.accentTune.withAlpha(0.02f), plot.getX(), plot.getBottom(), false);
             g.setGradientFill(specGrad);
             g.fillPath(specFill);
-            g.setColour(palette::accentTune.withAlpha(0.55f));
+            g.setColour(th.accentTune.withAlpha(0.55f));
             g.strokePath(specPath, juce::PathStrokeType(1.4f));
         }
 
@@ -159,7 +160,7 @@ public:
             else        eqPath.lineTo(x, y);
         }
 
-        const auto eqCol = toneOn ? palette::accentTone : palette::textDim;
+        const auto eqCol = toneOn ? th.accentTone : th.textDim;
         juce::Path eqFill = eqPath;
         eqFill.lineTo(plot.getRight(), zeroY);
         eqFill.lineTo(plot.getX(), zeroY);
@@ -211,11 +212,11 @@ public:
                 const float pillX = std::clamp(nx - pillW * 0.5f, plot.getX() + 4.0f, plot.getRight() - pillW - 4.0f);
                 const float pillY = (ny > plot.getY() + 34.0f) ? (ny - 30.0f) : (ny + 14.0f);
                 juce::Rectangle<float> pill(pillX, pillY, pillW, 20.0f);
-                g.setColour(palette::bgPanel.withAlpha(0.92f));
+                g.setColour(th.bgPanel.withAlpha(0.92f));
                 g.fillRoundedRectangle(pill, 5.0f);
-                g.setColour(palette::accentTone.withAlpha(0.8f));
+                g.setColour(th.accentTone.withAlpha(0.8f));
                 g.drawRoundedRectangle(pill, 5.0f, 1.0f);
-                g.setColour(palette::textMain);
+                g.setColour(th.textMain);
                 g.setFont(makeFont(10.0f, true));
                 g.drawText(tip, pill, juce::Justification::centred);
             }
@@ -223,11 +224,11 @@ public:
 
         // Top-right micro legend
         g.setFont(makeFont(9.5f, true));
-        g.setColour(palette::textMuted.withAlpha(0.65f));
+        g.setColour(th.textMuted.withAlpha(0.65f));
         g.drawText("PRE", static_cast<int>(plot.getRight()) - 96, static_cast<int>(plot.getY()), 30, 12, juce::Justification::right);
-        g.setColour(palette::accentTune.withAlpha(0.85f));
+        g.setColour(th.accentTune.withAlpha(0.85f));
         g.drawText("POST", static_cast<int>(plot.getRight()) - 60, static_cast<int>(plot.getY()), 32, 12, juce::Justification::right);
-        g.setColour(palette::accentTone.withAlpha(0.95f));
+        g.setColour(th.accentTone.withAlpha(0.95f));
         g.drawText("EQ", static_cast<int>(plot.getRight()) - 24, static_cast<int>(plot.getY()), 22, 12, juce::Justification::right);
 
         g.restoreState();
@@ -386,14 +387,15 @@ private:
 
     static void drawNode(juce::Graphics& g, float cx, float cy, const char* txt, bool active)
     {
+        const auto th = currentTheme();
         const float r = active ? 10.5f : 8.5f;
-        g.setColour(palette::accentTone.withAlpha(active ? 0.42f : 0.22f));
+        g.setColour(th.accentTone.withAlpha(active ? 0.42f : 0.22f));
         g.fillEllipse(cx - (r + 4.0f), cy - (r + 4.0f), (r + 4.0f) * 2.0f, (r + 4.0f) * 2.0f);
-        g.setColour(active ? palette::accentTone.brighter(0.25f) : palette::bgCard);
+        g.setColour(active ? th.accentTone.brighter(0.25f) : th.bgCard);
         g.fillEllipse(cx - r, cy - r, r * 2.0f, r * 2.0f);
-        g.setColour(palette::accentTone);
+        g.setColour(th.accentTone);
         g.drawEllipse(cx - r, cy - r, r * 2.0f, r * 2.0f, 2.0f);
-        g.setColour(active ? palette::bgDeep : palette::textMain);
+        g.setColour(active ? th.bgDeep : th.textMain);
         g.setFont(makeFont(9.5f, true));
         g.drawText(txt, static_cast<int>(cx - r), static_cast<int>(cy - r),
                    static_cast<int>(r * 2.0f), static_cast<int>(r * 2.0f), juce::Justification::centred);

@@ -7,6 +7,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstdint>
 #include <vector>
 
 namespace voxcraft::dsp
@@ -14,14 +15,23 @@ namespace voxcraft::dsp
 
 struct TuneParams
 {
-    bool  active       = true;
-    int   mode         = 0;     // 0 = Live (Pitch-Sync Time-Domain), 1 = Studio (Spectral Formant-Preserving)
-    int   keyIndex     = 0;     // 0..11 (C..B)
-    int   scaleIndex   = 0;     // 0 = Chromatic, 1 = Major, 2 = Minor
-    float retuneSpeed  = 35.0f; // 0..100 %
-    int   bendOctave   = 1;     // 0 = -1 Oct, 1 = Off, 2 = +1 Oct
-    float bendFormant  = 0.0f;  // -12..+12 semitones
-    float bendMix      = 0.0f;  // 0..100 %
+    bool     active         = true;
+    int      mode           = 1;     // 0 = Live (Signalsmith 22 ms Formant-Preserving), 1 = Studio (Signalsmith 64 ms 6x-Overlap HQ)
+    int      keyIndex       = 0;     // 0..11 (C..B)
+    int      scaleIndex     = 0;     // 0..10 (11 scales including Custom)
+    float    retuneSpeed    = 28.0f; // 0..100 %
+    float    humanize       = 48.0f; // 0..100 %
+    float    flexTune       = 35.0f; // 0..100 %
+    float    naturalVibrato = 65.0f; // 0..100 %
+    float    correctionMix  = 85.0f; // 0..100 %
+    float    voiceFormant   = 0.0f;  // -12..+12 st
+    float    detuneCents    = 0.0f;  // -50..+50 ct
+    int      voiceType      = 0;     // 0=Auto, 1=Soprano, 2=Alto/Tenor, 3=Low Male
+    uint16_t noteMask       = 0x0FFFu;
+    float    referenceA4Hz  = 440.0f;
+    int      bendOctave     = 1;     // 0 = -1 Oct, 1 = Off, 2 = +1 Oct
+    float    bendFormant    = 0.0f;  // -12..+12 semitones
+    float    bendMix        = 0.0f;  // 0..100 %
 };
 
 struct PitchTracePoint
@@ -35,8 +45,6 @@ class TuneModule
 {
 public:
     static constexpr int kMaxChunk = 512;
-    static constexpr int kLiveBufSize = 8192;
-    static constexpr int kLiveBufMask = kLiveBufSize - 1;
     static constexpr int kTraceCapacity = 128;
 
     void prepare(double newSampleRate, int maxBlockSize)
@@ -46,23 +54,30 @@ public:
 
         pitchDetector.prepare(sampleRate);
 
-        // Live mode: Pitch-Synchronous Dual-Tap OLA Time-Domain Shifter (~14 ms aligned latency)
-        liveLatencySamples = std::max(128, static_cast<int>(std::round(sampleRate * 0.014)));
-        for (int ch = 0; ch < 2; ++ch)
-            liveDelayBuf[ch].assign(static_cast<size_t>(kLiveBufSize), 0.0f);
+        // Live Mode: Low-latency spectral formant-preserving (~30 ms window, 4x overlap, clean fundamental tracking)
+        const int liveBlock    = std::max(768, static_cast<int>(std::round(sampleRate * 0.030)));
+        const int liveInterval = std::max(192, liveBlock / 4);
+        liveStretch.configure(2, liveBlock, liveInterval, false);
 
-        // Studio mode: Signalsmith Stretch with calibrated 64 ms spectral window (~15.6 Hz bin resolution)
+        // Studio Mode: High-resolution post-recording & live-capable (~64 ms window, 6x overlap for silky vocal formants)
         const int studioBlock    = std::max(2048, static_cast<int>(std::round(sampleRate * 0.064)));
-        const int studioInterval = std::max(512, studioBlock / 4);
-        studioStretch.configure(2, studioBlock, studioInterval, true);
+        const int studioInterval = std::max(256, studioBlock / 6);
+        studioStretch.configure(2, studioBlock, studioInterval, false);
 
+        // Octave Harmony Bend layer
         const int bendBlock    = std::max(1536, static_cast<int>(std::round(sampleRate * 0.048)));
         const int bendInterval = std::max(384, bendBlock / 4);
-        bendStretch.configure(2, bendBlock, bendInterval, true);
+        bendStretch.configure(2, bendBlock, bendInterval, false);
+
+        dryDelayLen = std::max(8192, studioStretch.inputLatency() + studioStretch.outputLatency() + 512);
+        dryAlignDelay[0].assign(static_cast<size_t>(dryDelayLen), 0.0f);
+        dryAlignDelay[1].assign(static_cast<size_t>(dryDelayLen), 0.0f);
 
         monoBuf.assign(static_cast<size_t>(bufLen), 0.0f);
         scratchIn.setSize(2, bufLen, false, true, true);
         scratchOut.setSize(2, bufLen, false, true, true);
+        prevModeOut.setSize(2, bufLen, false, true, true);
+        dryAligned.setSize(2, bufLen, false, true, true);
         bendOut.setSize(2, bufLen, false, true, true);
 
         prepared = true;
@@ -74,24 +89,26 @@ public:
         pitchDetector.reset();
         if (prepared)
         {
+            liveStretch.reset();
             studioStretch.reset();
             bendStretch.reset();
-            for (int ch = 0; ch < 2; ++ch)
-                std::fill(liveDelayBuf[ch].begin(), liveDelayBuf[ch].end(), 0.0f);
+            std::fill(dryAlignDelay[0].begin(), dryAlignDelay[0].end(), 0.0f);
+            std::fill(dryAlignDelay[1].begin(), dryAlignDelay[1].end(), 0.0f);
         }
 
-        liveWritePos = 0;
-        livePhaseA = 0.0f;
-        const float defGrain = std::clamp(static_cast<float>(sampleRate * 0.014), 120.0f,
-                                          std::max(140.0f, 2.0f * static_cast<float>(liveLatencySamples - 32)));
-        liveGrainLenA = defGrain;
-        liveGrainLenB = defGrain;
-        liveVoiceBlend = 0.0f;
+        dryWritePos = 0;
+        modeXfadeTotal = 0;
+        modeXfadePos = 0;
+        prevXfadeMode = -1;
 
         smoothedShiftSemitones = 0.0f;
+        smoothedFormantSemitones = 0.0f;
         slowPitchCenterMidi = 0.0f;
         lastSnappedMidi = 0.0f;
+        prevHeldSnappedMidi = 0.0f;
+        noteHoldSec = 0.0f;
         voicingSmooth = 0.0f;
+        wetBlendSmooth = 0.0f;
         lastMode = -1;
         wasActive = false;
         wasBendActive = false;
@@ -112,7 +129,7 @@ public:
             return 0;
 
         if (mode == 0)
-            return liveLatencySamples;
+            return liveStretch.inputLatency() + liveStretch.outputLatency();
         return studioStretch.inputLatency() + studioStretch.outputLatency();
     }
 
@@ -124,6 +141,8 @@ public:
         if (numSamples <= 0 || ! prepared)
             return;
 
+        pitchDetector.setVoiceType(p.voiceType);
+
         // Always feed pitch detector on dry mono sum so AI analyzer & UI stay live even if Tune is off
         const float* inL = stereoBuffer.getReadPointer(0);
         const float* inR = stereoBuffer.getReadPointer(stereoBuffer.getNumChannels() > 1 ? 1 : 0);
@@ -131,124 +150,230 @@ public:
             monoBuf[static_cast<size_t>(i)] = 0.5f * (inL[i] + inR[i]);
 
         pitchDetector.pushSamples(monoBuf.data(), numSamples);
-        const PitchEstimate est = pitchDetector.getEstimate();
-        voicedAtomic.store(est.voiced, std::memory_order_relaxed);
+        const PitchEstimate rawEst = pitchDetector.getEstimate();
+        const float refA4 = std::clamp(p.referenceA4Hz, 415.0f, 465.0f);
+        const float midiInRef = (rawEst.voiced && rawEst.frequencyHz > 52.0f)
+            ? PitchDetector::hzToMidi(rawEst.frequencyHz, refA4)
+            : 0.0f;
+        voicedAtomic.store(rawEst.voiced, std::memory_order_relaxed);
 
         if (! p.active)
         {
             wasActive = false;
             wasBendActive = false;
+            modeXfadeTotal = 0;
+            modeXfadePos = 0;
+            prevXfadeMode = -1;
             lastSnappedMidi = 0.0f;
-            slowPitchCenterMidi = est.voiced ? est.midiNote : 0.0f;
-            detectedMidiAtomic.store(est.voiced ? est.midiNote : 0.0f, std::memory_order_relaxed);
-            targetMidiAtomic.store(est.voiced ? est.midiNote : 0.0f, std::memory_order_relaxed);
+            prevHeldSnappedMidi = 0.0f;
+            noteHoldSec = 0.0f;
+            slowPitchCenterMidi = rawEst.voiced ? midiInRef : 0.0f;
+            detectedMidiAtomic.store(rawEst.voiced ? midiInRef : 0.0f, std::memory_order_relaxed);
+            targetMidiAtomic.store(rawEst.voiced ? midiInRef : 0.0f, std::memory_order_relaxed);
             correctionCentsAtomic.store(0.0f, std::memory_order_relaxed);
-            pushPitchTrace(est.voiced ? est.midiNote : 0.0f, est.voiced ? est.midiNote : 0.0f, est.voiced);
+            pushPitchTrace(rawEst.voiced ? midiInRef : 0.0f, rawEst.voiced ? midiInRef : 0.0f, rawEst.voiced);
             return;
         }
 
+        const int mode = (p.mode == 0) ? 0 : 1;
         if (! wasActive)
         {
+            liveStretch.reset();
             studioStretch.reset();
             bendStretch.reset();
-            for (int ch = 0; ch < 2; ++ch)
-                std::fill(liveDelayBuf[ch].begin(), liveDelayBuf[ch].end(), 0.0f);
-            liveWritePos = 0;
-            livePhaseA = 0.0f;
-            liveVoiceBlend = 0.0f;
+            std::fill(dryAlignDelay[0].begin(), dryAlignDelay[0].end(), 0.0f);
+            std::fill(dryAlignDelay[1].begin(), dryAlignDelay[1].end(), 0.0f);
+            dryWritePos = 0;
+            modeXfadeTotal = 0;
+            modeXfadePos = 0;
+            prevXfadeMode = -1;
+
             smoothedShiftSemitones = 0.0f;
-            slowPitchCenterMidi = est.voiced ? est.midiNote : 0.0f;
+            smoothedFormantSemitones = p.voiceFormant;
+            slowPitchCenterMidi = rawEst.voiced ? midiInRef : 0.0f;
             lastSnappedMidi = 0.0f;
+            prevHeldSnappedMidi = 0.0f;
+            noteHoldSec = 0.0f;
             voicingSmooth = 0.0f;
+            wetBlendSmooth = 0.0f;
             wasActive = true;
-            lastMode = p.mode;
+            lastMode = mode;
         }
-        else if (p.mode != lastMode)
+        else if (mode != lastMode)
         {
-            if (p.mode == 0)
-            {
-                for (int ch = 0; ch < 2; ++ch)
-                    std::fill(liveDelayBuf[ch].begin(), liveDelayBuf[ch].end(), 0.0f);
-                liveWritePos = 0;
-                livePhaseA = 0.0f;
-            }
+            // Trigger smooth 35 ms click-free crossfade from previous engine into new engine
+            if (mode == 0)
+                liveStretch.reset();
             else
-            {
                 studioStretch.reset();
-            }
-            lastMode = p.mode;
+
+            prevXfadeMode = lastMode;
+            modeXfadeTotal = std::max(64, static_cast<int>(std::round(sampleRate * 0.035)));
+            modeXfadePos = 0;
+            lastMode = mode;
+        }
+
+        const int currentLat = std::clamp(getLatencySamples(true, mode), 0, dryDelayLen - 2);
+        const int numInCh = stereoBuffer.getNumChannels();
+        for (int i = 0; i < numSamples; ++i)
+        {
+            const float dL = stereoBuffer.getSample(0, i);
+            const float dR = (numInCh > 1) ? stereoBuffer.getSample(1, i) : dL;
+            scratchIn.setSample(0, i, dL);
+            scratchIn.setSample(1, i, dR);
+
+            dryAlignDelay[0][static_cast<size_t>(dryWritePos)] = dL;
+            dryAlignDelay[1][static_cast<size_t>(dryWritePos)] = dR;
+            const int rPos = (dryWritePos - currentLat + dryDelayLen) % dryDelayLen;
+            dryAligned.setSample(0, i, dryAlignDelay[0][static_cast<size_t>(rPos)]);
+            dryAligned.setSample(1, i, dryAlignDelay[1][static_cast<size_t>(rPos)]);
+            dryWritePos = (dryWritePos + 1) % dryDelayLen;
         }
 
         const float speedNorm = std::clamp(p.retuneSpeed / 100.0f, 0.0f, 1.0f);
         const float blockDt   = static_cast<float>(numSamples) / static_cast<float>(sampleRate);
 
-        // Smooth voicing gate so unvoiced consonants (S/T/P) crossfade back cleanly
-        const float vTarget = (est.voiced && est.frequencyHz > 58.0f) ? 1.0f : 0.0f;
+        // Smooth voicing gate so unvoiced consonants (S/T/P/breath) crossfade back cleanly
+        const float vTarget = (rawEst.voiced && rawEst.frequencyHz > 52.0f) ? 1.0f : 0.0f;
         const float vTc = (vTarget > voicingSmooth) ? 0.008f : 0.025f;
         voicingSmooth += (1.0f - std::exp(-blockDt / vTc)) * (vTarget - voicingSmooth);
 
         float targetShift = 0.0f;
-        float targetMidi = est.midiNote;
+        float displayTargetMidi = midiInRef;
 
-        if (est.voiced && est.frequencyHz > 58.0f)
+        if (rawEst.voiced && rawEst.frequencyHz > 52.0f)
         {
-            targetMidi = PitchDetector::snapMidiToScaleWithHysteresis(
-                est.midiNote, p.keyIndex, p.scaleIndex, lastSnappedMidi, 0.18f);
+            const float snappedMidi = PitchDetector::snapMidiToScaleWithHysteresis(
+                midiInRef, p.keyIndex, p.scaleIndex, p.noteMask, lastSnappedMidi, 0.16f);
 
-            // Track slow pitch center to distinguish natural vibrato from real pitch drift
-            if (slowPitchCenterMidi <= 0.0f || std::abs(est.midiNote - slowPitchCenterMidi) > 2.0f)
-                slowPitchCenterMidi = est.midiNote;
+            if (prevHeldSnappedMidi > 0.0f && std::abs(snappedMidi - prevHeldSnappedMidi) < 0.25f)
+            {
+                noteHoldSec = std::min(4.0f, noteHoldSec + blockDt);
+            }
             else
-                slowPitchCenterMidi += (1.0f - std::exp(-blockDt / 0.110f)) * (est.midiNote - slowPitchCenterMidi);
+            {
+                prevHeldSnappedMidi = snappedMidi;
+                noteHoldSec = 0.0f;
+            }
 
-            const float vibratoOffset = est.midiNote - slowPitchCenterMidi;
-            // Preserve vibrato gently at speeds <= 75%, lock hard above 80%
-            const float vibPreserve = std::clamp((0.80f - speedNorm) / 0.80f, 0.0f, 1.0f) * 0.72f;
-            const float desiredMidi = targetMidi + vibratoOffset * vibPreserve;
+            displayTargetMidi = snappedMidi + (p.detuneCents / 100.0f);
 
-            const float rawDelta = std::clamp(desiredMidi - est.midiNote, -5.0f, 5.0f);
-            const float pullStrength = 0.30f + 0.70f * std::pow(speedNorm, 0.62f);
-            targetShift = (speedNorm < 0.01f) ? 0.0f : (rawDelta * pullStrength);
+            // Track slow pitch center to preserve natural vibrato instead of crushing it flat
+            if (slowPitchCenterMidi <= 0.0f || std::abs(midiInRef - slowPitchCenterMidi) > 2.0f)
+                slowPitchCenterMidi = midiInRef;
+            else
+                slowPitchCenterMidi += (1.0f - std::exp(-blockDt / 0.135f)) * (midiInRef - slowPitchCenterMidi);
+
+            const float vibOffset = std::clamp(midiInRef - slowPitchCenterMidi, -1.2f, 1.2f);
+            const float vibKeep = std::clamp(p.naturalVibrato / 100.0f, 0.0f, 1.0f)
+                                * (1.0f - 0.85f * std::max(0.0f, (speedNorm - 0.78f) / 0.22f));
+
+            const float desiredMidi = displayTargetMidi + vibOffset * vibKeep;
+            float err = std::clamp(desiredMidi - midiInRef, -6.0f, 6.0f);
+
+            // Flex-Tune dead-zone leaves subtle pitch scoops & expressive movement natural
+            const float dz = (std::clamp(p.flexTune, 0.0f, 100.0f) / 100.0f) * 0.45f;
+            if (dz > 0.01f)
+            {
+                const float aErr = std::abs(err);
+                if (aErr <= dz)
+                {
+                    const float u = aErr / dz;
+                    err *= (u * u) * 0.20f;
+                }
+                else if (aErr < dz * 1.8f)
+                {
+                    const float blend = (aErr - dz) / (dz * 0.8f);
+                    const float inner = dz * 0.20f;
+                    const float signE = (err >= 0.0f) ? 1.0f : -1.0f;
+                    err = signE * (inner + blend * (aErr - inner));
+                }
+            }
+
+            const float pullStrength = 0.22f + 0.78f * std::pow(speedNorm, 0.58f);
+            targetShift = (speedNorm < 0.005f) ? 0.0f : (err * pullStrength);
         }
         else
         {
+            noteHoldSec = 0.0f;
             targetShift = 0.0f;
         }
 
-        // Smooth pitch correction trajectory: 140 ms (natural) -> 1.8 ms (hard-tune)
-        const float timeConstSec = 0.0018f + (1.0f - speedNorm) * (1.0f - speedNorm) * 0.138f;
+        // Smooth natural time constant (420 ms gentle -> 2 ms hard-tune), scaled by Humanize on held notes
+        const float baseTau = 0.002f + std::pow(1.0f - speedNorm, 2.2f) * 0.418f;
+        const float humNorm = std::clamp(p.humanize / 100.0f, 0.0f, 1.0f);
+        const float humFactor = 1.0f + 5.0f * humNorm * std::clamp((noteHoldSec - 0.085f) / 0.20f, 0.0f, 1.0f);
+        const float timeConstSec = baseTau * humFactor;
         const float alpha = 1.0f - std::exp(-blockDt / std::max(0.001f, timeConstSec));
 
         smoothedShiftSemitones += alpha * (targetShift - smoothedShiftSemitones);
         if (! std::isfinite(smoothedShiftSemitones))
             smoothedShiftSemitones = 0.0f;
 
+        smoothedFormantSemitones += (1.0f - std::exp(-blockDt / 0.025f)) * (p.voiceFormant - smoothedFormantSemitones);
+
         const float activeShift = std::clamp(smoothedShiftSemitones * voicingSmooth, -6.0f, 6.0f);
+        const float activeFormant = std::clamp(smoothedFormantSemitones, -12.0f, 12.0f);
 
-        detectedMidiAtomic.store(est.voiced ? est.midiNote : 0.0f, std::memory_order_relaxed);
-        targetMidiAtomic.store(est.voiced ? targetMidi : 0.0f, std::memory_order_relaxed);
+        detectedMidiAtomic.store(rawEst.voiced ? midiInRef : 0.0f, std::memory_order_relaxed);
+        targetMidiAtomic.store(rawEst.voiced ? displayTargetMidi : 0.0f, std::memory_order_relaxed);
         correctionCentsAtomic.store(activeShift * 100.0f, std::memory_order_relaxed);
-        pushPitchTrace(est.voiced ? est.midiNote : 0.0f, est.voiced ? targetMidi : 0.0f, est.voiced);
+        pushPitchTrace(rawEst.voiced ? midiInRef : 0.0f, rawEst.voiced ? displayTargetMidi : 0.0f, rawEst.voiced);
 
-        if (p.mode == 0)
+        // Normalized fundamental frequency (cycles/sample) + 8 kHz vocal tonality limit!
+        const float normF0 = (rawEst.voiced && rawEst.frequencyHz > 52.0f)
+            ? std::clamp(rawEst.frequencyHz / static_cast<float>(sampleRate), 0.0005f, 0.20f)
+            : 0.0f;
+        const float tonalityLimit = std::min(0.45f, 8000.0f / static_cast<float>(sampleRate));
+
+        auto& activeStretch = (mode == 0) ? liveStretch : studioStretch;
+        activeStretch.setTransposeSemitones(activeShift, tonalityLimit);
+        activeStretch.setFormantSemitones(activeFormant, true); // always preserve formants relative to pitch shift!
+        activeStretch.setFormantBase(normF0);
+
+        auto* inPtrs  = scratchIn.getArrayOfReadPointers();
+        auto* outPtrs = scratchOut.getArrayOfWritePointers();
+        activeStretch.process(inPtrs, numSamples, outPtrs, numSamples);
+
+        // Smooth 35 ms crossfade if switching between Live and Studio on the fly
+        if (modeXfadeTotal > 0 && modeXfadePos < modeXfadeTotal && prevXfadeMode >= 0)
         {
-            processLivePitchSync(stereoBuffer, numSamples, activeShift, est);
+            auto& oldStretch = (prevXfadeMode == 0) ? liveStretch : studioStretch;
+            oldStretch.setTransposeSemitones(activeShift, tonalityLimit);
+            oldStretch.setFormantSemitones(activeFormant, true);
+            oldStretch.setFormantBase(normF0);
+            auto* oldPtrs = prevModeOut.getArrayOfWritePointers();
+            oldStretch.process(inPtrs, numSamples, oldPtrs, numSamples);
+
+            for (int i = 0; i < numSamples; ++i)
+            {
+                const float xf = std::clamp(static_cast<float>(modeXfadePos) / static_cast<float>(modeXfadeTotal), 0.0f, 1.0f);
+                for (int ch = 0; ch < 2; ++ch)
+                {
+                    const float newS = scratchOut.getSample(ch, i);
+                    const float oldS = prevModeOut.getSample(ch, i);
+                    scratchOut.setSample(ch, i, oldS * (1.0f - xf) + newS * xf);
+                }
+                if (modeXfadePos < modeXfadeTotal)
+                    ++modeXfadePos;
+            }
+            if (modeXfadePos >= modeXfadeTotal)
+                prevXfadeMode = -1;
         }
-        else
+
+        // Smooth Correction Mix blend against latency-aligned dry vocal
+        const bool bypassCorrectionOnly = (p.retuneSpeed < 0.5f && std::abs(activeFormant) < 0.05f);
+        const float targetWet = bypassCorrectionOnly ? 0.0f : std::clamp(p.correctionMix / 100.0f, 0.0f, 1.0f);
+        const float mixAlpha = 1.0f - std::exp(-blockDt / 0.015f);
+        wetBlendSmooth += mixAlpha * (targetWet - wetBlendSmooth);
+
+        for (int ch = 0; ch < 2; ++ch)
         {
-            for (int ch = 0; ch < 2; ++ch)
-                scratchIn.copyFrom(ch, 0, stereoBuffer, ch, 0, numSamples);
-
-            studioStretch.setTransposeSemitones(activeShift);
-            studioStretch.setFormantSemitones(0.0f, true);
-            studioStretch.setFormantBase(est.voiced ? est.frequencyHz : 0.0f);
-
-            auto* inPtrs  = scratchIn.getArrayOfReadPointers();
-            auto* outPtrs = scratchOut.getArrayOfWritePointers();
-            studioStretch.process(inPtrs, numSamples, outPtrs, numSamples);
-
-            for (int ch = 0; ch < 2; ++ch)
-                stereoBuffer.copyFrom(ch, 0, scratchOut, ch, 0, numSamples);
+            const float* w = scratchOut.getReadPointer(ch);
+            const float* d = dryAligned.getReadPointer(ch);
+            float* dst = stereoBuffer.getWritePointer(ch);
+            for (int i = 0; i < numSamples; ++i)
+                dst[i] = d[i] * (1.0f - wetBlendSmooth) + w[i] * wetBlendSmooth;
         }
 
         // Optional Octave Bend layer (-1 Oct or +1 Oct with independent Formant & Mix)
@@ -261,9 +386,9 @@ public:
                 wasBendActive = true;
             }
             const float octSemitones = (p.bendOctave == 0) ? -12.0f : 12.0f;
-            bendStretch.setTransposeSemitones(octSemitones);
+            bendStretch.setTransposeSemitones(octSemitones, tonalityLimit);
             bendStretch.setFormantSemitones(p.bendFormant, true);
-            bendStretch.setFormantBase(est.voiced ? est.frequencyHz : 0.0f);
+            bendStretch.setFormantBase(normF0);
 
             for (int ch = 0; ch < 2; ++ch)
                 scratchIn.copyFrom(ch, 0, stereoBuffer, ch, 0, numSamples);
@@ -310,127 +435,36 @@ private:
         traceWriteIndex.store(idx + 1, std::memory_order_release);
     }
 
-    inline float readLiveTap(int ch, float delaySamp) const noexcept
-    {
-        const float maxD = static_cast<float>(kLiveBufSize - 4);
-        const float d = std::clamp(delaySamp, 2.0f, maxD);
-        float rp = static_cast<float>(liveWritePos) - d;
-        while (rp < 0.0f) rp += static_cast<float>(kLiveBufSize);
-        const int i0 = static_cast<int>(rp) & kLiveBufMask;
-        const int i1 = (i0 + 1) & kLiveBufMask;
-        const float frac = rp - std::floor(rp);
-        const auto& buf = liveDelayBuf[static_cast<size_t>(ch)];
-        return buf[static_cast<size_t>(i0)] * (1.0f - frac) + buf[static_cast<size_t>(i1)] * frac;
-    }
-
-    void processLivePitchSync(juce::AudioBuffer<float>& buffer, int numSamples, float shiftSemitones, const PitchEstimate& est) noexcept
-    {
-        const int numCh = std::min(2, buffer.getNumChannels());
-        float* ch0 = buffer.getWritePointer(0);
-        float* ch1 = (numCh > 1) ? buffer.getWritePointer(1) : nullptr;
-
-        // Lock grain length to an EVEN multiple (2*m) of pitch period T0 so Tap A & Tap B (separated by 0.5*grain)
-        // are an exact integer multiple of T0 apart and sum coherently in phase with zero hollowing!
-        const float maxGrain = std::max(140.0f, 2.0f * static_cast<float>(liveLatencySamples - 32));
-        const float minGrain = std::min(maxGrain * 0.7f, static_cast<float>(sampleRate * 0.0075));
-        float targetGrainLen = std::clamp(static_cast<float>(sampleRate * 0.014), minGrain, maxGrain);
-
-        if (est.voiced && est.frequencyHz > 58.0f)
-        {
-            const float periodT0 = static_cast<float>(sampleRate) / est.frequencyHz;
-            int evenMult = 2;
-            while (static_cast<float>(evenMult) * periodT0 < minGrain && static_cast<float>(evenMult + 2) * periodT0 <= maxGrain)
-                evenMult += 2;
-            targetGrainLen = std::clamp(static_cast<float>(evenMult) * periodT0, minGrain, maxGrain);
-        }
-
-        const float pitchRatio = std::pow(2.0f, std::clamp(shiftSemitones, -6.0f, 6.0f) / 12.0f);
-        const float blendTarget = (est.voiced && std::abs(shiftSemitones) > 0.015f) ? 1.0f : 0.0f;
-        const float blendAtk = 1.0f - std::exp(-1.0f / (0.008f * static_cast<float>(sampleRate)));
-        const float blendRel = 1.0f - std::exp(-1.0f / (0.022f * static_cast<float>(sampleRate)));
-        const float baseDelay = static_cast<float>(liveLatencySamples);
-        constexpr float kPi = 3.1415926535f;
-
-        for (int i = 0; i < numSamples; ++i)
-        {
-            const float inL = ch0[i];
-            const float inR = ch1 ? ch1[i] : inL;
-
-            liveDelayBuf[0][static_cast<size_t>(liveWritePos)] = inL;
-            liveDelayBuf[1][static_cast<size_t>(liveWritePos)] = inR;
-
-            const float dryDelayedL = liveDelayBuf[0][static_cast<size_t>((liveWritePos - liveLatencySamples + kLiveBufSize) & kLiveBufMask)];
-            const float dryDelayedR = liveDelayBuf[1][static_cast<size_t>((liveWritePos - liveLatencySamples + kLiveBufSize) & kLiveBufMask)];
-
-            const float prevPhaseA = livePhaseA;
-            float prevPhaseB = prevPhaseA + 0.5f;
-            if (prevPhaseB >= 1.0f) prevPhaseB -= 1.0f;
-
-            const float avgGrain = 0.5f * (liveGrainLenA + liveGrainLenB);
-            const float phaseInc = (1.0f - pitchRatio) / std::max(64.0f, avgGrain);
-
-            livePhaseA += phaseInc;
-            if (livePhaseA >= 1.0f)
-            {
-                livePhaseA -= 1.0f;
-                liveGrainLenA = targetGrainLen;
-            }
-            else if (livePhaseA < 0.0f)
-            {
-                livePhaseA += 1.0f;
-                liveGrainLenA = targetGrainLen;
-            }
-
-            float phaseB = livePhaseA + 0.5f;
-            if (phaseB >= 1.0f) phaseB -= 1.0f;
-
-            // Update grainLenB cleanly only when Tap B passes zero-weight boundary
-            if ((phaseInc > 0.0f && phaseB < prevPhaseB) || (phaseInc < 0.0f && phaseB > prevPhaseB))
-                liveGrainLenB = targetGrainLen;
-
-            const float sinA = std::sin(kPi * livePhaseA);
-            const float sinB = std::sin(kPi * phaseB);
-            const float wA = sinA * sinA;
-            const float wB = sinB * sinB;
-
-            const float delayA = baseDelay + (livePhaseA - 0.5f) * liveGrainLenA;
-            const float delayB = baseDelay + (phaseB - 0.5f) * liveGrainLenB;
-
-            const float wetL = readLiveTap(0, delayA) * wA + readLiveTap(0, delayB) * wB;
-            const float wetR = ch1 ? (readLiveTap(1, delayA) * wA + readLiveTap(1, delayB) * wB) : wetL;
-
-            liveVoiceBlend += ((blendTarget > liveVoiceBlend) ? blendAtk : blendRel) * (blendTarget - liveVoiceBlend);
-
-            ch0[i] = dryDelayedL * (1.0f - liveVoiceBlend) + wetL * liveVoiceBlend;
-            if (ch1) ch1[i] = dryDelayedR * (1.0f - liveVoiceBlend) + wetR * liveVoiceBlend;
-
-            liveWritePos = (liveWritePos + 1) & kLiveBufMask;
-        }
-    }
-
     double sampleRate = 48000.0;
     PitchDetector pitchDetector;
 
-    std::array<std::vector<float>, 2> liveDelayBuf;
-    int liveWritePos = 0;
-    int liveLatencySamples = 672;
-    float livePhaseA = 0.0f;
-    float liveGrainLenA = 672.0f;
-    float liveGrainLenB = 672.0f;
-    float liveVoiceBlend = 0.0f;
-
+    signalsmith::stretch::SignalsmithStretch<float> liveStretch;
     signalsmith::stretch::SignalsmithStretch<float> studioStretch;
     signalsmith::stretch::SignalsmithStretch<float> bendStretch;
+
+    int dryDelayLen = 8192;
+    int dryWritePos = 0;
+    std::array<std::vector<float>, 2> dryAlignDelay;
 
     std::vector<float> monoBuf;
     juce::AudioBuffer<float> scratchIn;
     juce::AudioBuffer<float> scratchOut;
+    juce::AudioBuffer<float> prevModeOut;
+    juce::AudioBuffer<float> dryAligned;
     juce::AudioBuffer<float> bendOut;
 
+    int modeXfadeTotal = 0;
+    int modeXfadePos = 0;
+    int prevXfadeMode = -1;
+
     float smoothedShiftSemitones = 0.0f;
+    float smoothedFormantSemitones = 0.0f;
     float slowPitchCenterMidi = 0.0f;
     float lastSnappedMidi = 0.0f;
+    float prevHeldSnappedMidi = 0.0f;
+    float noteHoldSec = 0.0f;
     float voicingSmooth = 0.0f;
+    float wetBlendSmooth = 0.0f;
     int lastMode = -1;
     bool prepared = false;
     bool wasActive = false;

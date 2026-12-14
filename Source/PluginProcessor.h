@@ -1,17 +1,20 @@
 #pragma once
 
 #include "Parameters.h"
+#include "Settings/PluginSettings.h"
 #include "DSP/VocalChain.h"
 #include "AI/VocalAnalyzer.h"
 #include "AI/AIMixClient.h"
 #include "Presets/PresetManager.h"
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_events/juce_events.h>
 #include <atomic>
 #include <map>
 #include <mutex>
 
 class VoxCraftAudioProcessor : public juce::AudioProcessor,
-                               private juce::Timer
+                               private juce::Timer,
+                               private juce::AsyncUpdater
 {
 public:
     VoxCraftAudioProcessor();
@@ -54,6 +57,10 @@ public:
     voxcraft::ai::AIMixClient& getAIClient() noexcept { return aiClient; }
     voxcraft::presets::PresetManager& getPresetManager() noexcept { return presetManager; }
 
+    voxcraft::settings::PluginSettings& getPluginSettings() noexcept { return pluginSettings; }
+    const voxcraft::settings::PluginSettings& getPluginSettings() const noexcept { return pluginSettings; }
+    void applyPluginSettings(const voxcraft::settings::PluginSettingsData& newSettings);
+
     // Smooth parameter animation (used when AI updates knobs!)
     void applyParameterChangesSmoothly(const std::map<juce::String, float>& changes,
                                        const juce::String& undoDesc);
@@ -71,16 +78,26 @@ public:
     void setCurrentPresetName(const juce::String& name);
     void setTemporaryAIPresetName(const juce::String& name);
     bool isTemporaryAIPreset() const;
-    void applyScannedVoiceGainLock();
+
+    // Voice DNA & Post-Recording Auto-Gain actions
+    bool applyDetectedKeyToTune();
+    void startAutoGainCalibration();
+    void cancelAutoGainCalibration();
+    voxcraft::dsp::AutoGainReport finalizeAutoGainCalibration();
+    void resetAutoGainCalibration();
 
     double getLastHostBpm() const noexcept { return lastHostBpm.load(std::memory_order_relaxed); }
 
 private:
     void timerCallback() override;
+    void handleAsyncUpdate() override;
     voxcraft::dsp::ChainParams readChainParams() const noexcept;
-    void updateReportedLatency(bool tuneOn, int tuneMode);
+    void scheduleLatencyUpdateIfNeeded(int newLatencySamples) noexcept;
+    void setBoolParamImmediate(const char* id, bool val);
+    void setChoiceParamImmediate(const char* id, int choiceIdx);
 
     juce::AudioProcessorValueTreeState apvts;
+    voxcraft::settings::PluginSettings pluginSettings;
     voxcraft::dsp::VocalChain vocalChain;
     voxcraft::ai::VocalAnalyzer vocalAnalyzer;
     voxcraft::ai::AIMixClient aiClient;
@@ -88,6 +105,7 @@ private:
 
     std::atomic<double> lastHostBpm { 120.0 };
     std::atomic<int> lastLatencySamples { -1 };
+    std::atomic<int> pendingLatencySamples { -1 };
 
     // Smooth parameter glide state (message thread)
     struct GlideItem

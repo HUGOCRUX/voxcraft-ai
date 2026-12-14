@@ -1,6 +1,8 @@
 #include "Parameters.h"
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "Settings/PluginSettings.h"
+#include "AI/SpeechRecognizer.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <cmath>
@@ -98,37 +100,51 @@ void generateSyntheticVocal(juce::AudioBuffer<float>& buf, double sr, float f0Hz
 void testParameters()
 {
     const auto& specs = voxcraft::params::getAllSpecs();
-    check(specs.size() == 54, "Expected exactly 54 parameters");
+    check(specs.size() == 62, juce::String("Expected exactly 62 parameters (got ") + juce::String(static_cast<int>(specs.size())) + ")");
 
     VoxCraftAudioProcessor proc;
     for (const auto& s : specs)
         check(proc.getAPVTS().getRawParameterValue(s.id) != nullptr, juce::String("APVTS param exists: ") + s.id);
+
+    check(proc.getAPVTS().getRawParameterValue(voxcraft::params::ids::autoGain)->load() < 0.5f,
+          "auto_gain defaults to OFF until Post-Recording calibration");
 }
 
 void testPitchDetectorAndTune()
 {
-    // Test 75 Hz (low male voice), 220 Hz, and 440 Hz
-    for (float testHz : { 75.0f, 220.0f, 440.0f })
+    // Test Voice Types: Low Male (70 Hz), Alto/Tenor (220 Hz), Soprano (520 Hz)
+    struct VtCase { int vt; float hz; };
+    for (const auto& tc : std::vector<VtCase>{{ 3, 70.0f }, { 2, 220.0f }, { 1, 520.0f }, { 0, 440.0f }})
     {
         voxcraft::dsp::PitchDetector det;
         det.prepare(48000.0);
+        det.setVoiceType(tc.vt);
         juce::AudioBuffer<float> buf(1, 8192);
-        generateSyntheticVocal(buf, 48000.0, testHz, 0.35f);
+        generateSyntheticVocal(buf, 48000.0, tc.hz, 0.35f);
         det.pushSamples(buf.getReadPointer(0), buf.getNumSamples());
         const auto est = det.getEstimate();
-        check(est.voiced, juce::String("PitchDetector detects voiced ") + juce::String(testHz, 0) + " Hz tone");
-        check(std::abs(est.frequencyHz - testHz) < 3.0f,
-              juce::String("PitchDetector accuracy within 3 Hz at ") + juce::String(testHz, 0) + " Hz");
+        check(est.voiced, juce::String("PitchDetector detects voiced ") + juce::String(tc.hz, 0) + " Hz (vt=" + juce::String(tc.vt) + ")");
+        check(std::abs(est.frequencyHz - tc.hz) < 3.0f,
+              juce::String("PitchDetector accuracy within 3 Hz at ") + juce::String(tc.hz, 0) + " Hz");
     }
 
-    // Scale hysteresis
+    // 11 Scales + Custom Mask test
     float lastSnapped = 60.0f;
-    const float h1 = voxcraft::dsp::PitchDetector::snapMidiToScaleWithHysteresis(60.55f, 0, 1, lastSnapped, 0.18f);
+    const float h1 = voxcraft::dsp::PitchDetector::snapMidiToScaleWithHysteresis(60.55f, 0, 1, 0x0FFF, lastSnapped, 0.16f);
     check(std::abs(h1 - 60.0f) < 0.01f, "Scale hysteresis resists slight midpoint chatter");
-    const float h2 = voxcraft::dsp::PitchDetector::snapMidiToScaleWithHysteresis(61.50f, 0, 1, lastSnapped, 0.18f);
+    const float h2 = voxcraft::dsp::PitchDetector::snapMidiToScaleWithHysteresis(61.50f, 0, 1, 0x0FFF, lastSnapped, 0.16f);
     check(std::abs(h2 - 62.0f) < 0.01f, "Scale hysteresis snaps cleanly to next scale note");
 
-    // TuneModule Live Pitch-Sync & Studio accuracy: pull slightly flat 214 Hz vocal toward A3 (220 Hz)
+    // Blues scale in C (C=0, Eb=3, F=5, F#=6, G=7, Bb=10) -> E (64) snaps cleanly to Eb (63) or F (65)
+    check(! voxcraft::dsp::PitchDetector::isMidiInScale(64, 0, 7), "E is outside C Blues scale");
+    check(voxcraft::dsp::PitchDetector::isMidiInScale(63, 0, 7) && voxcraft::dsp::PitchDetector::isMidiInScale(66, 0, 7),
+          "Eb & F# are inside C Blues scale");
+
+    // Custom 12-bit mask (only C & G active: bits 0 and 7 -> mask 129)
+    const float custSnap = voxcraft::dsp::PitchDetector::snapMidiToScale(62.2f, 0, 10, static_cast<uint16_t>((1u << 0) | (1u << 7)));
+    check(std::abs(custSnap - 60.0f) < 0.01f, "Custom 12-bit piano scale snaps cleanly to closest active note");
+
+    // TuneModule Live (22ms Signalsmith) & Studio (64ms Signalsmith 6x) convergence + zero comb artifacts
     voxcraft::dsp::TuneModule tune;
     tune.prepare(48000.0, 512);
     check(tune.getLatencySamples(false, 0) == 0, "Bypassed Tune latency is 0");
@@ -144,17 +160,21 @@ void testPitchDetectorAndTune()
         tp.keyIndex = 9;   // A
         tp.scaleIndex = 1; // Major (A3 = 220 Hz exact target!)
         tp.retuneSpeed = 100.0f;
+        tp.humanize = 0.0f;
+        tp.flexTune = 0.0f;
+        tp.naturalVibrato = 0.0f;
+        tp.correctionMix = 100.0f;
 
         voxcraft::dsp::PitchDetector outDet;
         outDet.prepare(48000.0);
 
         juce::AudioBuffer<float> stereo(2, 512);
-        for (int b = 0; b < 45; ++b)
+        for (int b = 0; b < 50; ++b)
         {
             generateSyntheticVocal(stereo, 48000.0, 214.0f, 0.35f, 0.0f, static_cast<float>(b * 512) / 48000.0f);
             tune.process(stereo, 512, tp);
             check(bufferIsClean(stereo, 4.0f), juce::String("TuneModule clean mode=") + juce::String(mode));
-            if (b >= 20)
+            if (b >= 22)
                 outDet.pushSamples(stereo.getReadPointer(0), 512);
         }
 
@@ -164,17 +184,46 @@ void testPitchDetectorAndTune()
               + " (got " + juce::String(outEst.frequencyHz, 1) + "Hz)");
     }
 
-    // Octave bend stability
-    voxcraft::dsp::TuneParams bp;
-    bp.active = true;
-    bp.mode = 0;
-    bp.retuneSpeed = 90.0f;
-    bp.bendOctave = 0;
-    bp.bendMix = 35.0f;
-    juce::AudioBuffer<float> bendBuf(2, 512);
-    generateSyntheticVocal(bendBuf, 48000.0, 233.0f, 0.3f);
-    tune.process(bendBuf, 512, bp);
-    check(bufferIsClean(bendBuf, 4.0f), "TuneModule Live + Bend buffer clean");
+    // Flex-Tune preserves microtonal singing inside deadzone (218.5 Hz = -0.12 st vs 220 Hz)
+    {
+        tune.reset();
+        voxcraft::dsp::TuneParams fp;
+        fp.active = true;
+        fp.mode = 1;
+        fp.keyIndex = 9; fp.scaleIndex = 1;
+        fp.retuneSpeed = 85.0f;
+        fp.flexTune = 100.0f;
+        fp.humanize = 80.0f;
+        fp.naturalVibrato = 90.0f;
+        fp.correctionMix = 100.0f;
+
+        juce::AudioBuffer<float> stereo(2, 512);
+        for (int b = 0; b < 25; ++b)
+        {
+            generateSyntheticVocal(stereo, 48000.0, 218.5f, 0.35f, 0.0f, static_cast<float>(b * 512) / 48000.0f);
+            tune.process(stereo, 512, fp);
+            check(bufferIsClean(stereo, 4.0f), "TuneModule Flex-Tune & Humanize clean");
+        }
+        check(std::abs(tune.getCorrectionCents()) < 8.0f, "Flex-Tune leaves natural pitch inside deadzone nearly untouched");
+    }
+
+    // Click-free Live <-> Studio <-> Live switching + Octave Bend
+    {
+        voxcraft::dsp::TuneParams sp;
+        sp.active = true;
+        sp.mode = 1;
+        sp.retuneSpeed = 65.0f;
+        sp.bendOctave = 0;
+        sp.bendMix = 35.0f;
+        juce::AudioBuffer<float> buf(2, 512);
+        for (int b = 0; b < 20; ++b)
+        {
+            sp.mode = (b < 8) ? 1 : ((b < 14) ? 0 : 1);
+            generateSyntheticVocal(buf, 48000.0, 233.0f, 0.3f, 0.0f, static_cast<float>(b * 512) / 48000.0f);
+            tune.process(buf, 512, sp);
+            check(bufferIsClean(buf, 4.0f), "Live <-> Studio switching + Bend buffer clean");
+        }
+    }
 }
 
 void testMasterBypassAutoGainAndPan()
@@ -197,18 +246,18 @@ void testMasterBypassAutoGainAndPan()
 
     juce::MidiBuffer midi;
     juce::AudioBuffer<float> panBuf(2, 512);
-    for (int b = 0; b < 6; ++b)
+    for (int b = 0; b < 10; ++b)
     {
-        generateSyntheticVocal(panBuf, 48000.0, 220.0f, 0.30f);
+        generateSyntheticVocal(panBuf, 48000.0, 220.0f, 0.30f, 0.0f, static_cast<float>(b * 512) / 48000.0f);
         proc.processBlock(panBuf, midi);
     }
     check(computeRms(panBuf, 0) > 0.05f && computeRms(panBuf, 1) < 1e-4f, "Global Pan -100% outputs Left ear only");
 
     // 2. Single-Ear Right Pan Test
     setP(voxcraft::params::ids::globalPan, 100.0f);
-    for (int b = 0; b < 6; ++b)
+    for (int b = 0; b < 10; ++b)
     {
-        generateSyntheticVocal(panBuf, 48000.0, 220.0f, 0.30f);
+        generateSyntheticVocal(panBuf, 48000.0, 220.0f, 0.30f, 0.0f, static_cast<float>(b * 512) / 48000.0f);
         proc.processBlock(panBuf, midi);
     }
     check(computeRms(panBuf, 1) > 0.05f && computeRms(panBuf, 0) < 1e-4f, "Global Pan +100% outputs Right ear only");
@@ -218,34 +267,59 @@ void testMasterBypassAutoGainAndPan()
     setP(voxcraft::params::ids::fx1Type, 6.0f);
     setP(voxcraft::params::ids::fx1Amount, 80.0f);
     setP(voxcraft::params::ids::masterBypass, 1.0f);
-    for (int b = 0; b < 6; ++b)
+    for (int b = 0; b < 10; ++b)
     {
-        generateSyntheticVocal(panBuf, 48000.0, 220.0f, 0.30f);
+        generateSyntheticVocal(panBuf, 48000.0, 220.0f, 0.30f, 0.0f, static_cast<float>(b * 512) / 48000.0f);
         proc.processBlock(panBuf, midi);
     }
     check(bufferIsClean(panBuf, 1.001f), "Master Bypass audio clean");
     check(computeRms(panBuf, 0) > 0.05f && std::abs(computeRms(panBuf, 0) - computeRms(panBuf, 1)) < 0.002f,
           "Master Bypass restores centered stereo dry signal");
 
-    // 4. Smart Auto-Gain raises quiet vocal (-32 dBFS) AND keeps pure silence strictly 0.0f
-    VoxCraftAudioProcessor agProc;
-    agProc.prepareToPlay(48000.0, 512);
-    if (auto* p = agProc.getAPVTS().getParameter(voxcraft::params::ids::autoGain))
-        p->setValueNotifyingHost(1.0f);
-
-    juce::AudioBuffer<float> quietBuf(2, 512);
-    for (int b = 0; b < 30; ++b)
+    // 4. Post-Recording Full-Track Auto-Gain Calibrator (Quiet vs Hot track, zero silence amplification!)
     {
-        generateSyntheticVocal(quietBuf, 48000.0, 220.0f, 0.025f); // quiet mic
-        agProc.processBlock(quietBuf, midi);
-    }
-    check(agProc.getVocalChain().getAutoInGainDb() > 2.0f, "Auto-Gain boosts quiet active vocal toward -18 dBFS");
+        VoxCraftAudioProcessor agProc;
+        agProc.prepareToPlay(48000.0, 512);
+        agProc.startAutoGainCalibration();
 
-    juce::AudioBuffer<float> silBuf(2, 512);
-    silBuf.clear();
-    agProc.getVocalChain().reset();
-    agProc.processBlock(silBuf, midi);
-    check(computeRms(silBuf, 0) < 1e-6f, "Auto-Gain never amplifies pure silence / digital noise floor");
+        juce::AudioBuffer<float> quietBuf(2, 512);
+        juce::AudioBuffer<float> silBuf(2, 512);
+        for (int b = 0; b < 30; ++b)
+        {
+            generateSyntheticVocal(quietBuf, 48000.0, 220.0f, 0.025f, 0.0f, static_cast<float>(b * 512) / 48000.0f);
+            agProc.processBlock(quietBuf, midi);
+            // Interleave silence blocks to confirm pauses do not skew Auto-Gain measurement
+            silBuf.clear();
+            agProc.processBlock(silBuf, midi);
+        }
+
+        const auto rep = agProc.finalizeAutoGainCalibration();
+        check(rep.hasValidMeasurement && rep.measuredSec >= 0.2f, "Post-Recording Auto-Gain records valid active track time");
+        check(rep.appliedInTrimDb > 4.0f, "Post-Recording Auto-Gain boosts quiet track cleanly");
+
+        // Silence remains strictly zero even with Auto-Gain applied
+        agProc.getVocalChain().reset();
+        silBuf.clear();
+        agProc.processBlock(silBuf, midi);
+        check(computeRms(silBuf, 0) < 1e-6f, "Auto-Gain never amplifies pure silence");
+    }
+
+    // Hot signal (-5 dBFS) calibrates downward safely below true-peak ceiling
+    {
+        VoxCraftAudioProcessor hotProc;
+        hotProc.prepareToPlay(48000.0, 512);
+        hotProc.startAutoGainCalibration();
+        juce::AudioBuffer<float> hotBuf(2, 512);
+        for (int b = 0; b < 30; ++b)
+        {
+            generateSyntheticVocal(hotBuf, 48000.0, 220.0f, 0.85f, 0.0f, static_cast<float>(b * 512) / 48000.0f);
+            hotProc.processBlock(hotBuf, midi);
+            check(bufferIsClean(hotBuf, 1.001f), "Auto-Gain hot signal non-clipping");
+        }
+        const auto hotRep = hotProc.finalizeAutoGainCalibration();
+        check(hotRep.hasValidMeasurement && hotRep.appliedInTrimDb < -1.0f,
+              "Post-Recording Auto-Gain attenuates hot raw signal safely");
+    }
 }
 
 void testCleanupModule()
@@ -444,12 +518,27 @@ void testGuidedScanAndOfflineAI()
     check(prof.scanState == voxcraft::ai::ScanState::Complete, "Guided Scan transitions cleanly to Complete");
     check(prof.scanProgress01 >= 0.99f, "Guided Scan progress == 1.0f");
     check(prof.sibilancePeakHz > 4000.0f, "VocalAnalyzer detects sibilance peak frequency");
+    check(prof.integratedLufs > -50.0f && prof.integratedLufs < 0.0f, "Voice DNA computes ITU-R BS.1770 integrated LUFS");
+    check(prof.rangeLabel.isNotEmpty() && hasNoMojibake(prof.rangeLabel), "Voice DNA reports vocal range label cleanly");
+    check(prof.mudPeakHz > 100.0f && prof.mudPeakHz < 600.0f, "Voice DNA tracks mud peak frequency");
+    check(prof.dnaBands01.size() == 10, "Voice DNA provides 10 spectral bands");
     check(prof.describeForAI().contains("Analyzed vocal duration"), "VocalAnalyzer AI summary formatted");
     check(hasNoMojibake(prof.registerLabel), "VocalAnalyzer register label valid UTF-8");
 
+    // Manual finishScanNow() completes a partial 8s scan cleanly
+    analyzer.startGuidedScan(8.0f);
+    juce::AudioBuffer<float> partial(1, 48000);
+    generateSyntheticVocal(partial, 48000.0, 220.0f, 0.25f, 0.2f);
+    det.pushSamples(partial.getReadPointer(0), partial.getNumSamples());
+    analyzer.pushAudio(partial.getReadPointer(0), partial.getNumSamples(), det);
+    check(analyzer.getScanState() == voxcraft::ai::ScanState::Scanning, "8s scan remains scanning after 1s");
+    check(analyzer.finishScanNow(), "Manual finishScanNow completes partial scan cleanly");
+    check(analyzer.getScanState() == voxcraft::ai::ScanState::Complete && analyzer.getProfile().hasSignal,
+          "Partial manual scan produces valid Voice DNA");
+
     VoxCraftAudioProcessor proc;
 
-    // 2. Test requested artists & eras
+    // 2. Test requested artists & eras (without overwriting tune_mode / auto_gain)
     const auto x16 = voxcraft::ai::LocalMixEngine::process("XXXTENTACION 2016 look at me", prof, proc.getAPVTS());
     const auto x17 = voxcraft::ai::LocalMixEngine::process("XXXTENTACION 2017 sad", prof, proc.getAPVTS());
     const auto x18 = voxcraft::ai::LocalMixEngine::process("XXXTENTACION 2018 moonlight", prof, proc.getAPVTS());
@@ -458,13 +547,27 @@ void testGuidedScanAndOfflineAI()
     check(x18.success && x18.parameterChanges.at("tune_retune_speed") > 55.0f, "XXX 2018 uses melodic tune");
     check(x16.suggestedPresetName != x17.suggestedPresetName && x17.suggestedPresetName != x18.suggestedPresetName,
           "XXXTENTACION eras produce distinct temporary preset names");
+    check(x16.parameterChanges.count("tune_mode") == 0 && x16.parameterChanges.count("auto_gain") == 0,
+          "Artist AI preset does not overwrite tune_mode or auto_gain");
 
     const auto chris = voxcraft::ai::LocalMixEngine::process("Chis Grey let the world burn", prof, proc.getAPVTS());
     check(chris.success && chris.suggestedPresetName.contains("Chris Grey"), "Matches Chis Grey typo to Chris Grey");
+    check(chris.parameterChanges.count("tune_mode") == 0 && chris.parameterChanges.count("auto_gain") == 0,
+          "Chris Grey AI preset leaves tune_mode and auto_gain untouched");
 
     const auto alex = voxcraft::ai::LocalMixEngine::process("Alex Warren ordinary", prof, proc.getAPVTS());
     const auto faouzia = voxcraft::ai::LocalMixEngine::process("Faouzia tears of gold", prof, proc.getAPVTS());
     check(alex.success && faouzia.success, "Alex Warren & Faouzia matched offline");
+    check(alex.parameterChanges.count("tune_mode") == 0 && faouzia.parameterChanges.count("tune_mode") == 0,
+          "Alex Warren & Faouzia preserve user tune_mode");
+
+    // Explicit modo live / modo studio AI switching
+    const auto liveCmd = voxcraft::ai::LocalMixEngine::process("Quero gravar em modo live", prof, proc.getAPVTS());
+    check(liveCmd.success && static_cast<int>(std::round(liveCmd.parameterChanges.at("tune_mode"))) == 0,
+          "Explicit modo live switches tune_mode=0");
+    const auto studioCmd = voxcraft::ai::LocalMixEngine::process("Passar para modo studio", prof, proc.getAPVTS());
+    check(studioCmd.success && static_cast<int>(std::round(studioCmd.parameterChanges.at("tune_mode"))) == 1,
+          "Explicit modo studio switches tune_mode=1");
 
     // 3. Test Spatial Single-Ear & Portuguese requests + zero mojibake
     const auto leftEar = voxcraft::ai::LocalMixEngine::process(voxcraft::u8("S\xc3\xb3 no ouvido esquerdo"), prof, proc.getAPVTS());
@@ -522,7 +625,11 @@ void testAllPresetsTempNameStateAndWavRender()
     proc.prepareToPlay(48000.0, 512);
 
     const auto& factory = proc.getPresetManager().getFactoryPresets();
-    check(factory.size() >= 140, juce::String("Factory presets >= 140 (got ") + juce::String(static_cast<int>(factory.size())) + ")");
+    check(factory.size() >= 150, juce::String("Factory presets >= 150 (got ") + juce::String(static_cast<int>(factory.size())) + ")");
+
+    // Set tune_mode = 0 (Live) and verify ALL 152 factory presets preserve tune_mode, auto_gain, and master_bypass
+    if (auto* p = proc.getAPVTS().getParameter("tune_mode"))
+        p->setValueNotifyingHost(0.0f);
 
     juce::MidiBuffer midi;
     for (size_t idx = 0; idx < factory.size(); ++idx)
@@ -530,13 +637,32 @@ void testAllPresetsTempNameStateAndWavRender()
         check(hasNoMojibake(factory[idx].name) && hasNoMojibake(factory[idx].category),
               "Factory preset UTF-8 clean: " + factory[idx].name);
         proc.applyPreset(factory[idx], false);
+
+        const float modeAfter = proc.getAPVTS().getRawParameterValue("tune_mode")->load();
+        const float bypassAfter = proc.getAPVTS().getRawParameterValue("master_bypass")->load();
+        const float autoGainAfter = proc.getAPVTS().getRawParameterValue("auto_gain")->load();
+        check(modeAfter < 0.5f && bypassAfter < 0.5f && autoGainAfter < 0.5f,
+              "Factory preset preserves tune_mode, bypass, auto_gain: " + factory[idx].name);
+
         juce::AudioBuffer<float> b(2, 512);
         generateSyntheticVocal(b, 48000.0, 220.0f, 0.35f, 0.1f);
         proc.processBlock(b, midi);
         check(bufferIsClean(b, 1.001f), "Factory preset clean audio: " + factory[idx].name);
     }
 
-    // Undo / Redo + Temporary AI Preset State Round-Trip
+    // Calibrate Post-Recording Auto-Gain so voxcraft_ag_* persistence can be verified
+    proc.startAutoGainCalibration();
+    for (int blk = 0; blk < 96; ++blk)
+    {
+        juce::AudioBuffer<float> b(2, 512);
+        generateSyntheticVocal(b, 48000.0, 220.0f, 0.16f, 0.08f);
+        proc.processBlock(b, midi);
+    }
+    proc.finalizeAutoGainCalibration();
+    const auto agBefore = proc.getVocalChain().getAutoGainReport();
+    check(agBefore.hasValidMeasurement, "Post-Recording Auto-Gain completes valid calibration");
+
+    // Undo / Redo + Temporary AI Preset + Auto-Gain State Round-Trip
     proc.setTemporaryAIPresetName("AI: Chris Grey");
     check(proc.isTemporaryAIPreset() && proc.getCurrentPresetName() == "AI: Chris Grey", "Temporary AI preset set cleanly");
 
@@ -545,9 +671,15 @@ void testAllPresetsTempNameStateAndWavRender()
     check(stateBlob.getSize() > 32, "State serialization non-empty");
 
     VoxCraftAudioProcessor restored;
+    restored.prepareToPlay(48000.0, 512);
     restored.setStateInformation(stateBlob.getData(), static_cast<int>(stateBlob.getSize()));
     check(restored.isTemporaryAIPreset() && restored.getCurrentPresetName() == "AI: Chris Grey",
           "Temporary AI preset name & flag preserved via get/setStateInformation");
+    const auto agAfter = restored.getVocalChain().getAutoGainReport();
+    check(agAfter.hasValidMeasurement &&
+          std::abs(agAfter.appliedInTrimDb - agBefore.appliedInTrimDb) < 0.05f &&
+          std::abs(agAfter.appliedOutTrimDb - agBefore.appliedOutTrimDb) < 0.05f,
+          "Auto-Gain calibration voxcraft_ag_* preserved via get/setStateInformation");
 
     restored.applyPreset(factory[0], true);
     check(! restored.isTemporaryAIPreset() && restored.getCurrentPresetName() == factory[0].name,
@@ -603,10 +735,62 @@ void testEditorLifecycle()
     check(editor != nullptr, "Editor created successfully");
     if (editor)
     {
-        editor->setSize(960, 620);
+        editor->setSize(1000, 640);
         editor->setSize(1240, 780);
         check(editor->getWidth() == 1240 && editor->getHeight() == 780, "Editor resizes smoothly");
+
+        if (auto* voxEditor = dynamic_cast<VoxCraftAudioProcessorEditor*>(editor.get()))
+        {
+            for (int tab = 0; tab < 8; ++tab)
+                voxEditor->selectMonitorTab(tab);
+            for (int theme = 0; theme < 3; ++theme)
+                voxEditor->applyThemeIndex(theme);
+            voxEditor->applyThemeIndex(0);
+            check(true, "Editor monitor tabs (0..7) and themes (0..2) switch without crash");
+        }
     }
+}
+
+void testPluginSettingsAndSpeechWav()
+{
+    auto tmpFile = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                       .getChildFile("voxcraft_settings_test.json");
+    tmpFile.deleteFile();
+
+    voxcraft::settings::PluginSettings s1;
+    auto d = s1.get();
+    d.themeIndex = 2;
+    d.referenceA4Hz = 432.0f;
+    d.targetLufs = -12.5f;
+    d.truePeakCeilingDb = -1.5f;
+    d.speechLanguage = 2;
+    s1.set(d);
+    s1.saveToFile(tmpFile);
+    check(tmpFile.existsAsFile(), "PluginSettings saves JSON file");
+
+    voxcraft::settings::PluginSettings s2;
+    check(s2.loadFromFile(tmpFile), "PluginSettings loads saved JSON file");
+    const auto loaded = s2.get();
+    check(loaded.themeIndex == 2 && loaded.speechLanguage == 2 && juce::String(loaded.getSpeechLangCode()) == "en-US",
+          "PluginSettings restores theme & language");
+    check(std::abs(loaded.referenceA4Hz - 432.0f) < 0.01f &&
+          std::abs(loaded.targetLufs - (-12.5f)) < 0.01f &&
+          std::abs(loaded.truePeakCeilingDb - (-1.5f)) < 0.01f,
+          "PluginSettings restores A4, target LUFS, and true peak ceiling");
+    check(std::abs(loaded.getDetuneOffsetFromA4() - (-31.76665f)) < 0.25f,
+          "PluginSettings A4=432Hz computes -31.77 cents offset cleanly");
+    tmpFile.deleteFile();
+
+    std::vector<float> audio(1600, 0.0f);
+    for (size_t i = 0; i < audio.size(); ++i)
+        audio[i] = 0.25f * std::sin(2.0f * 3.14159265f * 440.0f * static_cast<float>(i) / 16000.0f);
+    const auto wavBlock = voxcraft::ai::SpeechRecognizer::encodeWav16k(audio);
+    check(wavBlock.getSize() == 44 + 1600 * 2, "SpeechRecognizer::encodeWav16k writes exact 44-byte header + PCM16 size");
+    const char* bytes = static_cast<const char*>(wavBlock.getData());
+    const bool validHdr = wavBlock.getSize() >= 44 &&
+                          bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F' &&
+                          bytes[8] == 'W' && bytes[9] == 'A' && bytes[10] == 'V' && bytes[11] == 'E';
+    check(validHdr, "SpeechRecognizer::encodeWav16k generates valid RIFF/WAVE header");
 }
 
 } // namespace
@@ -625,6 +809,7 @@ int main()
     testGuidedScanAndOfflineAI();
     testAllPresetsTempNameStateAndWavRender();
     testEditorLifecycle();
+    testPluginSettingsAndSpeechWav();
 
     std::cout << "VoxCraftTests Summary: " << gPassed << " passed, " << gFailed << " failed." << std::endl;
     return (gFailed == 0) ? 0 : 1;

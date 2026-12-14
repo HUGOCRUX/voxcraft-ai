@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(VoxCraftAI VERSION 2.0.0 LANGUAGES C CXX)
+project(VoxCraftAI VERSION 3.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -56,13 +56,14 @@ juce_add_plugin(VoxCraftAI
     AU_MAIN_TYPE kAudioUnitType_Effect
 )
 
-# Shared core library (DSP, AI, Presets, Processor, Editor) used by both plugin and tests
+# Shared core library (DSP, AI, Presets, Settings, Processor, Editor) used by both plugin and tests
 set(VOXCRAFT_CORE_SOURCES
     Source/PluginProcessor.cpp
     Source/PluginProcessor.h
     Source/PluginEditor.cpp
     Source/PluginEditor.h
     Source/Parameters.h
+    Source/Settings/PluginSettings.h
     Source/DSP/PitchDetector.h
     Source/DSP/TuneModule.h
     Source/DSP/CleanupModule.h
@@ -77,10 +78,15 @@ set(VOXCRAFT_CORE_SOURCES
     Source/AI/LocalMixEngine.h
     Source/AI/AIMixClient.cpp
     Source/AI/AIMixClient.h
+    Source/AI/SpeechRecognizer.cpp
+    Source/AI/SpeechRecognizer.h
     Source/Presets/PresetManager.cpp
     Source/Presets/PresetManager.h
     Source/UI/VoxCraftLookAndFeel.h
     Source/UI/SpectrumEqComponent.h
+    Source/UI/MascotCapsuleComponent.h
+    Source/UI/PianoScaleComponent.h
+    Source/UI/VoiceAnalyzerView.h
     Source/UI/BuddyPanelComponent.h
     Source/UI/ModulePanels.h
     Source/UI/SettingsOverlay.h

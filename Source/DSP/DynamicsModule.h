@@ -13,12 +13,13 @@ namespace voxcraft::dsp
 
 struct DynamicsParams
 {
-    bool  active        = true;
-    int   compCharacter = 0;     // 0..5: Punch, Silk, Smooth, Warm, Dense, FET
-    float compAmount    = 38.0f; // 0..100 %
-    float glueAmount    = 22.0f; // 0..100 %
-    float tapeAmount    = 15.0f; // 0..100 %
-    float exciterAmount = 18.0f; // 0..100 %
+    bool  active            = true;
+    bool  studioHighQuality = true;  // 4x Oversampling on Tape & Exciter in Studio HQ mode, 2x in Live mode
+    int   compCharacter     = 0;     // 0..5: Punch, Silk, Smooth, Warm, Dense, FET
+    float compAmount        = 38.0f; // 0..100 %
+    float glueAmount        = 22.0f; // 0..100 %
+    float tapeAmount        = 15.0f; // 0..100 %
+    float exciterAmount     = 18.0f; // 0..100 %
 };
 
 class DynamicsModule
@@ -31,23 +32,31 @@ public:
         sampleRate = std::max(8000.0, newSampleRate);
         maxPreparedBlock = std::max(kMaxChunk, maxBlockSize);
 
-        tapeOversampling = std::make_unique<juce::dsp::Oversampling<float>>(
+        tapeOs2x = std::make_unique<juce::dsp::Oversampling<float>>(
             2, 1, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true);
-        tapeOversampling->initProcessing(static_cast<size_t>(maxPreparedBlock));
+        tapeOs2x->initProcessing(static_cast<size_t>(maxPreparedBlock));
 
-        exciterOversampling = std::make_unique<juce::dsp::Oversampling<float>>(
+        tapeOs4x = std::make_unique<juce::dsp::Oversampling<float>>(
+            2, 2, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true);
+        tapeOs4x->initProcessing(static_cast<size_t>(maxPreparedBlock));
+
+        exciterOs2x = std::make_unique<juce::dsp::Oversampling<float>>(
             2, 1, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true);
-        exciterOversampling->initProcessing(static_cast<size_t>(maxPreparedBlock));
+        exciterOs2x->initProcessing(static_cast<size_t>(maxPreparedBlock));
+
+        exciterOs4x = std::make_unique<juce::dsp::Oversampling<float>>(
+            2, 2, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true);
+        exciterOs4x->initProcessing(static_cast<size_t>(maxPreparedBlock));
 
         reset();
     }
 
     void reset()
     {
-        if (tapeOversampling)
-            tapeOversampling->reset();
-        if (exciterOversampling)
-            exciterOversampling->reset();
+        if (tapeOs2x)    tapeOs2x->reset();
+        if (tapeOs4x)    tapeOs4x->reset();
+        if (exciterOs2x) exciterOs2x->reset();
+        if (exciterOs4x) exciterOs4x->reset();
 
         compEnvDb = -60.0f;
         glueEnvDb = -60.0f;
@@ -198,9 +207,20 @@ public:
         compGrDbAtomic.store(maxCompGr, std::memory_order_relaxed);
         glueGrDbAtomic.store(maxGlueGr, std::memory_order_relaxed);
 
-        // Stage C: 2x Oversampled Analog Tape Saturation (safe sub-chunking if numSamples > maxPreparedBlock)
+        const bool use4x = p.studioHighQuality && tapeOs4x && exciterOs4x;
+        if (use4x != lastUse4x)
+        {
+            if (tapeOs2x) tapeOs2x->reset();
+            if (tapeOs4x) tapeOs4x->reset();
+            if (exciterOs2x) exciterOs2x->reset();
+            if (exciterOs4x) exciterOs4x->reset();
+            lastUse4x = use4x;
+        }
+
+        // Stage C: 2x/4x Oversampled Analog Tape Saturation (safe sub-chunking if numSamples > maxPreparedBlock)
         const float tapeNorm = std::clamp(p.tapeAmount / 100.0f, 0.0f, 1.0f);
-        if (tapeNorm > 0.005f && tapeOversampling)
+        auto* activeTapeOs = use4x ? tapeOs4x.get() : tapeOs2x.get();
+        if (tapeNorm > 0.005f && activeTapeOs != nullptr)
         {
             int pos = 0;
             while (pos < numSamples)
@@ -208,7 +228,7 @@ public:
                 const int subN = std::min(maxPreparedBlock, numSamples - pos);
                 float* ptrs[2] = { ch0 + pos, ch1 ? (ch1 + pos) : (ch0 + pos) };
                 juce::dsp::AudioBlock<float> block(ptrs, static_cast<size_t>(numCh), static_cast<size_t>(subN));
-                auto osBlock = tapeOversampling->processSamplesUp(block);
+                auto osBlock = activeTapeOs->processSamplesUp(block);
 
                 const float drive = 1.0f + tapeNorm * 2.5f;
                 const float bias = 0.07f * tapeNorm;
@@ -226,7 +246,7 @@ public:
                         ptr[k] = ptr[k] * (1.0f - tapeNorm) + y * tapeNorm;
                     }
                 }
-                tapeOversampling->processSamplesDown(block);
+                activeTapeOs->processSamplesDown(block);
                 pos += subN;
             }
 
@@ -248,11 +268,12 @@ public:
             }
         }
 
-        // Stage D: 2x Oversampled Smooth Upper-Mid / Air Exciter (>3.4 kHz, silky & alias-free)
+        // Stage D: 2x/4x Oversampled Smooth Upper-Mid / Air Exciter (>3.4 kHz, silky & alias-free)
         const float excNorm = std::clamp(p.exciterAmount / 100.0f, 0.0f, 1.0f);
-        if (excNorm > 0.005f && exciterOversampling)
+        auto* activeExcOs = use4x ? exciterOs4x.get() : exciterOs2x.get();
+        if (excNorm > 0.005f && activeExcOs != nullptr)
         {
-            const float osSr = sr * 2.0f;
+            const float osSr = sr * (use4x ? 4.0f : 2.0f);
             const float hpAlpha = std::exp(-2.0f * 3.1415926535f * 3400.0f / osSr);
             const float lpAlpha = 1.0f - std::exp(-2.0f * 3.1415926535f * 13500.0f / osSr);
             const float excBlend = excNorm * 0.34f;
@@ -264,7 +285,7 @@ public:
                 const int subN = std::min(maxPreparedBlock, numSamples - pos);
                 float* ptrs[2] = { ch0 + pos, ch1 ? (ch1 + pos) : (ch0 + pos) };
                 juce::dsp::AudioBlock<float> block(ptrs, static_cast<size_t>(numCh), static_cast<size_t>(subN));
-                auto osBlock = exciterOversampling->processSamplesUp(block);
+                auto osBlock = activeExcOs->processSamplesUp(block);
 
                 const size_t osSamples = osBlock.getNumSamples();
                 for (size_t ch = 0; ch < osBlock.getNumChannels(); ++ch)
@@ -289,7 +310,7 @@ public:
                         ptr[k] = x + exciterLp[ch] * excBlend;
                     }
                 }
-                exciterOversampling->processSamplesDown(block);
+                activeExcOs->processSamplesDown(block);
                 pos += subN;
             }
         }
@@ -316,8 +337,11 @@ private:
 
     double sampleRate = 48000.0;
     int maxPreparedBlock = kMaxChunk;
-    std::unique_ptr<juce::dsp::Oversampling<float>> tapeOversampling;
-    std::unique_ptr<juce::dsp::Oversampling<float>> exciterOversampling;
+    bool lastUse4x = true;
+    std::unique_ptr<juce::dsp::Oversampling<float>> tapeOs2x;
+    std::unique_ptr<juce::dsp::Oversampling<float>> tapeOs4x;
+    std::unique_ptr<juce::dsp::Oversampling<float>> exciterOs2x;
+    std::unique_ptr<juce::dsp::Oversampling<float>> exciterOs4x;
 
     float compEnvDb = -60.0f;
     float glueEnvDb = -60.0f;

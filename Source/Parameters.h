@@ -54,6 +54,14 @@ namespace ids
     inline constexpr const char* tuneKey         = "tune_key";
     inline constexpr const char* tuneScale       = "tune_scale";
     inline constexpr const char* tuneRetuneSpeed = "tune_retune_speed";
+    inline constexpr const char* tuneHumanize    = "tune_humanize";
+    inline constexpr const char* tuneFlexTune    = "tune_flex_tune";
+    inline constexpr const char* tuneVibrato     = "tune_vibrato";
+    inline constexpr const char* tuneAmount      = "tune_amount";
+    inline constexpr const char* tuneFormant     = "tune_formant";
+    inline constexpr const char* tuneDetune      = "tune_detune";
+    inline constexpr const char* tuneVoiceType   = "tune_voice_type";
+    inline constexpr const char* tuneNoteMask    = "tune_note_mask";
     inline constexpr const char* tuneBendOctave  = "tune_bend_octave";
     inline constexpr const char* tuneBendFormant = "tune_bend_formant";
     inline constexpr const char* tuneBendMix     = "tune_bend_mix";
@@ -118,7 +126,16 @@ inline const std::vector<const char*>& keyChoices()
 
 inline const std::vector<const char*>& scaleChoices()
 {
-    static const std::vector<const char*> c { "Chromatic", "Major", "Minor" };
+    static const std::vector<const char*> c {
+        "Chromatic", "Major", "Minor", "Harmonic Min", "Melodic Min",
+        "Pentatonic Maj", "Pentatonic Min", "Blues", "Dorian", "Mixolydian", "Custom"
+    };
+    return c;
+}
+
+inline const std::vector<const char*>& voiceTypeChoices()
+{
+    static const std::vector<const char*> c { "Auto", "Soprano", "Alto / Tenor", "Low Male" };
     return c;
 }
 
@@ -177,21 +194,29 @@ inline const std::vector<ParamSpec>& getAllSpecs()
     static const std::vector<ParamSpec> specs = {
         // Global (6)
         { ids::masterBypass, "Master Bypass", "Global", ParamKind::Bool,  0.0f,   1.0f,  0.0f,   1.0f, "",  {}, "Bypass entire vocal chain to latency-aligned dry vocal" },
-        { ids::autoGain,     "Auto Gain",     "Global", ParamKind::Bool,  0.0f,   1.0f,  1.0f,   1.0f, "",  {}, "Automatic active-vocal input trim (-18 dBFS) and output loudness matching" },
+        { ids::autoGain,     "Auto Gain",     "Global", ParamKind::Bool,  0.0f,   1.0f,  0.0f,   1.0f, "",  {}, "Enable calibrated post-recording Auto-Gain input/output leveling" },
         { ids::globalPan,    "Pan",           "Global", ParamKind::Float,-100.0f, 100.0f, 0.0f,   1.0f, "%", {}, "Stereo pan: -100%=Left Ear Only, 0%=Center, +100%=Right Ear Only" },
         { ids::inputGain,    "Input Gain",    "Global", ParamKind::Float,-24.0f,  24.0f, 0.0f,   1.0f, "dB",{}, "Input trim in dB" },
         { ids::outputGain,   "Output Gain",   "Global", ParamKind::Float,-24.0f,  24.0f, 0.0f,   1.0f, "dB",{}, "Output trim in dB" },
         { ids::globalMix,    "Mix",           "Global", ParamKind::Float,  0.0f, 100.0f, 100.0f, 1.0f, "%", {}, "Global dry/wet parallel mix %" },
 
-        // Tune (8)
-        { ids::tuneOn,          "Tune Active",   "Tune", ParamKind::Bool,   0.0f, 1.0f, 1.0f,  1.0f, "",   {}, "Enable pitch correction" },
-        { ids::tuneMode,        "Tune Mode",     "Tune", ParamKind::Choice, 0.0f, 1.0f, 0.0f,  1.0f, "",   tuneModeChoices(), "Live (low latency) or Studio" },
-        { ids::tuneKey,         "Key",           "Tune", ParamKind::Choice, 0.0f, 11.0f, 0.0f, 1.0f, "",   keyChoices(), "Musical root note C..B" },
-        { ids::tuneScale,       "Scale",         "Tune", ParamKind::Choice, 0.0f, 2.0f, 0.0f,  1.0f, "",   scaleChoices(), "Chromatic, Major, or Minor" },
-        { ids::tuneRetuneSpeed, "Retune Speed",  "Tune", ParamKind::Float,  0.0f, 100.0f, 35.0f, 1.0f, "%", {}, "0%=transparent natural, 100%=hard-tune" },
-        { ids::tuneBendOctave,  "Octave Bend",   "Tune", ParamKind::Choice, 0.0f, 2.0f, 1.0f,  1.0f, "",   bendOctaveChoices(), "-1 Oct, Off, or +1 Oct layer" },
-        { ids::tuneBendFormant, "Bend Formant",  "Tune", ParamKind::Float, -12.0f, 12.0f, 0.0f, 1.0f, "st", {}, "Formant shift on octave bend (-12..+12 semitones)" },
-        { ids::tuneBendMix,     "Bend Mix",      "Tune", ParamKind::Float,  0.0f, 100.0f, 0.0f, 1.0f, "%", {}, "Blend of octave bend layer %" },
+        // Tune (16)
+        { ids::tuneOn,          "Tune Active",     "Tune", ParamKind::Bool,   0.0f, 1.0f,    1.0f,  1.0f, "",   {}, "Enable pitch correction" },
+        { ids::tuneMode,        "Tune Mode",       "Tune", ParamKind::Choice, 0.0f, 1.0f,    1.0f,  1.0f, "",   tuneModeChoices(), "Live (low latency recording) or Studio (HQ post-recording & live)" },
+        { ids::tuneKey,         "Key",             "Tune", ParamKind::Choice, 0.0f, 11.0f,   0.0f,  1.0f, "",   keyChoices(), "Musical root note C..B" },
+        { ids::tuneScale,       "Scale",           "Tune", ParamKind::Choice, 0.0f, 10.0f,   0.0f,  1.0f, "",   scaleChoices(), "Musical scale (11 options including Custom piano mask)" },
+        { ids::tuneRetuneSpeed, "Retune Speed",    "Tune", ParamKind::Float,  0.0f, 100.0f,  28.0f, 1.0f, "%",  {}, "0%=transparent natural, 100%=tight modern pitch lock" },
+        { ids::tuneHumanize,    "Humanize",        "Tune", ParamKind::Float,  0.0f, 100.0f,  48.0f, 1.0f, "%",  {}, "Natural transition softening on sustained notes %" },
+        { ids::tuneFlexTune,    "Flex-Tune",       "Tune", ParamKind::Float,  0.0f, 100.0f,  35.0f, 1.0f, "%",  {}, "Allow expressive vocal scoops and subtle vibrato near target note %" },
+        { ids::tuneVibrato,     "Natural Vibrato", "Tune", ParamKind::Float,  0.0f, 100.0f,  65.0f, 1.0f, "%",  {}, "Preserve natural singer vibrato modulation %" },
+        { ids::tuneAmount,      "Correction Mix",  "Tune", ParamKind::Float,  0.0f, 100.0f,  85.0f, 1.0f, "%",  {}, "Wet blend of pitch correction %" },
+        { ids::tuneFormant,     "Voice Formant",   "Tune", ParamKind::Float,-12.0f, 12.0f,   0.0f,  1.0f, "st", {}, "Formant character shift (-12..+12 semitones)" },
+        { ids::tuneDetune,      "Detune",          "Tune", ParamKind::Float,-50.0f, 50.0f,   0.0f,  1.0f, "ct", {}, "Fine reference pitch offset in cents (-50..+50)" },
+        { ids::tuneVoiceType,   "Voice Type",      "Tune", ParamKind::Choice, 0.0f, 3.0f,    0.0f,  1.0f, "",   voiceTypeChoices(), "Detector register: Auto, Soprano, Alto/Tenor, or Low Male" },
+        { ids::tuneNoteMask,    "Scale Note Mask", "Tune", ParamKind::Float,  0.0f, 4095.0f, 4095.0f,1.0f,"",   {}, "12-bit C..B active note mask for Custom scale (4095 = all)" },
+        { ids::tuneBendOctave,  "Octave Bend",     "Tune", ParamKind::Choice, 0.0f, 2.0f,    1.0f,  1.0f, "",   bendOctaveChoices(), "-1 Oct, Off, or +1 Oct layer" },
+        { ids::tuneBendFormant, "Bend Formant",    "Tune", ParamKind::Float,-12.0f, 12.0f,   0.0f,  1.0f, "st", {}, "Formant shift on octave bend (-12..+12 semitones)" },
+        { ids::tuneBendMix,     "Bend Mix",        "Tune", ParamKind::Float,  0.0f, 100.0f,  0.0f,  1.0f, "%",  {}, "Blend of octave bend layer %" },
 
         // Cleanup (6)
         { ids::cleanupOn,     "Cleanup Active", "Cleanup", ParamKind::Bool,  0.0f,     1.0f,     1.0f,   1.0f, "",   {}, "Enable de-esser & gate" },

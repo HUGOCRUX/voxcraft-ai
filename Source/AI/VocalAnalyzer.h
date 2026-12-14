@@ -25,63 +25,104 @@ struct VocalProfile
     bool      hasSignal              = false;
     ScanState scanState              = ScanState::Idle;
     float     scanProgress01         = 0.0f;
-    float     scanTargetSeconds      = 5.0f;
+    float     scanTargetSeconds      = 8.0f;
+    bool      isManualScan           = false;
     bool      voiceCurrentlyActive   = false;
     float     recommendedInputTrimDb = 0.0f;
 
-    float analyzedSeconds  = 0.0f;
-    float avgRmsDb         = -60.0f;
-    float peakDb           = -60.0f;
-    float crestFactorDb    = 10.0f;
-    float dynamicSpreadDb  = 6.0f;
-    float noiseFloorDb     = -72.0f;
+    float analyzedSeconds   = 0.0f;
+    float integratedLufs    = -60.0f;
+    float avgRmsDb          = -60.0f;
+    float peakDb            = -60.0f;
+    float crestFactorDb     = 10.0f;
+    float dynamicSpreadDb   = 6.0f;
+    float noiseFloorDb      = -72.0f;
+    float snrDb             = 30.0f;
 
-    // Spectral balance relative to midrange (550-2000 Hz) in dB
-    float subRumbleDb      = -12.0f; // 20-95 Hz
-    float lowBoomDb        = 0.0f;   // 95-260 Hz
-    float mudDb            = 0.0f;   // 260-550 Hz
-    float presenceDb       = 0.0f;   // 2000-4500 Hz
-    float sibilanceDb      = -6.0f;  // 4500-10500 Hz
-    float airDb            = -10.0f; // 10500-17500 Hz
-    float sibilancePeakHz  = 6800.0f;
+    // 10-band Voice DNA profile relative to upper-mid reference (1400-2500 Hz) in dB
+    float subRumbleDb       = -12.0f; // 20-80 Hz
+    float lowBoomDb         = 0.0f;   // 80-220 Hz (chest weight)
+    float mudDb             = 0.0f;   // 220-500 Hz
+    float lowMidDb          = 0.0f;   // 500-800 Hz
+    float nasalDb           = -2.0f;  // 800-1400 Hz
+    float upperMidDb        = 0.0f;   // 1400-2500 Hz (ref = 0 dB)
+    float presenceDb        = 0.0f;   // 2500-4500 Hz
+    float harshDb           = -4.0f;  // 3000-5500 Hz
+    float sibilanceDb       = -6.0f;  // 5000-10500 Hz
+    float airDb             = -10.0f; // 10500-18000 Hz
 
-    float medianF0Hz       = 0.0f;
-    int   detectedKey      = 0;      // 0..11 (C..B)
-    int   detectedScale    = 2;      // 1=Major, 2=Minor
-    float keyConfidence    = 0.0f;
+    // Normalized [0..1] bars for the 10-band Voice DNA UI fingerprint
+    std::array<float, 10> dnaBands01 {};
+
+    // Surgical resonant peak trackers (Hz)
+    float mudPeakHz          = 340.0f;
+    float nasalPeakHz        = 1050.0f;
+    float harshPeakHz        = 3800.0f;
+    float sibilancePeakHz    = 6800.0f;
+    float spectralCentroidHz = 1850.0f;
+    float breathinessPct     = 18.0f;
+
+    // Deep pitch DNA metrics
+    float medianF0Hz           = 0.0f;
+    float minF0Hz              = 0.0f;
+    float maxF0Hz              = 0.0f;
+    float pitchStabilityPct    = 0.0f;
+    float vibratoDepthCents    = 0.0f;
+    int   recommendedVoiceType = 0; // 0=Auto, 1=Soprano, 2=Alto/Tenor, 3=Low Male
+
+    int   detectedKey          = 0; // 0..11 (C..B)
+    int   detectedScale        = 2; // 1=Major, 2=Minor
+    float keyConfidence        = 0.0f;
 
     juce::String registerLabel;
+    juce::String rangeLabel;
+    juce::String timbreLabel;
     std::vector<juce::String> tags;
 
     juce::String describeForAI() const
     {
         if (! hasSignal)
-            return "No vocal audio has played through the plugin yet. Use clean, balanced baseline assumptions and inform the user they can click 'Analisar Voz (5s)' and press Play for voice-tailored compensation.";
+            return "No vocal audio has played through the plugin yet. Use clean, balanced baseline assumptions and inform the user they can click 'Analisar Voz' and press Play for deep Voice DNA compensation.";
 
         juce::String s;
         s << "Analyzed vocal duration: " << juce::String(analyzedSeconds, 1) << "s\n";
-        s << "Levels: Avg RMS " << juce::String(avgRmsDb, 1) << " dBFS, Peak " << juce::String(peakDb, 1)
-          << " dBFS, Crest/Transients " << juce::String(crestFactorDb, 1) << " dB, Dynamic Jumps "
-          << juce::String(dynamicSpreadDb, 1) << " dB, Noise Floor " << juce::String(noiseFloorDb, 1) << " dBFS"
-          << ", Recommended Input Trim " << juce::String(recommendedInputTrimDb, 1) << " dB\n";
-        s << "Spectral Balance vs Midrange (dB): Rumble(20-95Hz)=" << juce::String(subRumbleDb, 1)
-          << ", LowBoom(95-260Hz)=" << juce::String(lowBoomDb, 1)
-          << ", Mud(260-550Hz)=" << juce::String(mudDb, 1)
-          << ", Presence(2-4.5kHz)=" << juce::String(presenceDb, 1)
-          << ", Sibilance(4.5-10.5kHz)=" << juce::String(sibilanceDb, 1)
-          << " (peak @ " << juce::String(static_cast<int>(sibilancePeakHz)) << " Hz)"
-          << ", Air(10.5-17.5kHz)=" << juce::String(airDb, 1) << "\n";
+        s << "Loudness & Dynamics: Integrated " << juce::String(integratedLufs, 1) << " LUFS, Active RMS "
+          << juce::String(avgRmsDb, 1) << " dBFS, Peak " << juce::String(peakDb, 1)
+          << " dBFS, Crest " << juce::String(crestFactorDb, 1) << " dB, Dynamic Spread "
+          << juce::String(dynamicSpreadDb, 1) << " dB, Noise Floor " << juce::String(noiseFloorDb, 1)
+          << " dBFS (SNR " << juce::String(snrDb, 1) << " dB), Recommended Trim "
+          << juce::String(recommendedInputTrimDb, 1) << " dB\n";
 
-        if (medianF0Hz > 58.0f)
-            s << "Vocal Register Median F0: " << juce::String(medianF0Hz, 1) << " Hz (" << registerLabel << ")\n";
+        s << "10-Band Voice DNA vs Mid (dB): Sub(20-80Hz)=" << juce::String(subRumbleDb, 1)
+          << ", Chest(80-220Hz)=" << juce::String(lowBoomDb, 1)
+          << ", Mud(220-500Hz)=" << juce::String(mudDb, 1) << " (@" << juce::String(static_cast<int>(mudPeakHz)) << "Hz)"
+          << ", LowMid(500-800Hz)=" << juce::String(lowMidDb, 1)
+          << ", Nasal(800-1.4k)=" << juce::String(nasalDb, 1) << " (@" << juce::String(static_cast<int>(nasalPeakHz)) << "Hz)"
+          << ", Presence(2.5-4.5k)=" << juce::String(presenceDb, 1)
+          << ", Harsh(3-5.5k)=" << juce::String(harshDb, 1) << " (@" << juce::String(static_cast<int>(harshPeakHz)) << "Hz)"
+          << ", Sibilance(5-10.5k)=" << juce::String(sibilanceDb, 1) << " (@" << juce::String(static_cast<int>(sibilancePeakHz)) << "Hz)"
+          << ", Air(10.5-18k)=" << juce::String(airDb, 1) << "\n";
+
+        s << "Timbre Centroid: " << juce::String(static_cast<int>(spectralCentroidHz)) << " Hz (" << timbreLabel
+          << "), Breathiness ~" << juce::String(static_cast<int>(breathinessPct)) << "%\n";
+
+        if (medianF0Hz > 55.0f)
+        {
+            s << "Pitch DNA: Median F0 " << juce::String(medianF0Hz, 1) << " Hz (" << registerLabel
+              << "), Range " << rangeLabel
+              << ", Stability " << juce::String(static_cast<int>(pitchStabilityPct))
+              << "%, Natural Vibrato ~" << juce::String(static_cast<int>(vibratoDepthCents)) << " cents\n";
+        }
+
         if (keyConfidence > 0.25f)
         {
             const auto& keys = voxcraft::params::keyChoices();
             const char* keyName = keys[static_cast<size_t>(std::clamp(detectedKey, 0, 11))];
             const char* scaleName = (detectedScale == 1) ? "Major" : "Minor";
-            s << "Detected Pitch Center: ~" << keyName << " " << scaleName
+            s << "Detected Key Center: ~" << keyName << " " << scaleName
               << " (confidence " << juce::String(keyConfidence, 2) << ")\n";
         }
+
         if (! tags.empty())
         {
             s << "Detected Traits: ";
@@ -95,23 +136,88 @@ struct VocalProfile
     }
 };
 
+// Standard ITU-R BS.1770 K-Weighting mono cascade (high-shelf +4 dB @ 1681 Hz + 38 Hz HPF)
+struct KWeightFilter
+{
+    void prepare(double sr) noexcept
+    {
+        const double fs = std::max(8000.0, sr);
+        constexpr double kPi = 3.14159265358979323846;
+
+        // Stage 1: +3.999 dB high-shelf (~1681.97 Hz, Q = 0.707175)
+        {
+            const double f0 = 1681.974450955533;
+            const double G = 3.999843853973347;
+            const double K = std::tan(kPi * f0 / fs);
+            const double Vh = std::pow(10.0, G / 20.0);
+            const double Vb = std::pow(Vh, 0.4996667741545416);
+            const double a0 = 1.0 + K / 0.7071752369554196 + K * K;
+            s1b0 = static_cast<float>((Vh + Vb * K / 0.7071752369554196 + K * K) / a0);
+            s1b1 = static_cast<float>(2.0 * (K * K - Vh) / a0);
+            s1b2 = static_cast<float>((Vh - Vb * K / 0.7071752369554196 + K * K) / a0);
+            s1a1 = static_cast<float>(2.0 * (K * K - 1.0) / a0);
+            s1a2 = static_cast<float>((1.0 - K / 0.7071752369554196 + K * K) / a0);
+        }
+
+        // Stage 2: High-pass 38.135 Hz (Q = 0.500327)
+        {
+            const double f0 = 38.13547087602444;
+            const double Q  = 0.5003270373238773;
+            const double K  = std::tan(kPi * f0 / fs);
+            const double a0 = 1.0 + K / Q + K * K;
+            s2b0 = static_cast<float>(1.0 / a0);
+            s2b1 = static_cast<float>(-2.0 / a0);
+            s2b2 = static_cast<float>(1.0 / a0);
+            s2a1 = static_cast<float>(2.0 * (K * K - 1.0) / a0);
+            s2a2 = static_cast<float>((1.0 - K / Q + K * K) / a0);
+        }
+        reset();
+    }
+
+    void reset() noexcept
+    {
+        s1z1 = s1z2 = s2z1 = s2z2 = 0.0f;
+    }
+
+    inline float processSample(float x) noexcept
+    {
+        const float y1 = s1b0 * x + s1z1;
+        s1z1 = s1b1 * x - s1a1 * y1 + s1z2;
+        s1z2 = s1b2 * x - s1a2 * y1;
+
+        const float y2 = s2b0 * y1 + s2z1;
+        s2z1 = s2b1 * y1 - s2a1 * y2 + s2z2;
+        s2z2 = s2b2 * y1 - s2a2 * y2;
+        return y2;
+    }
+
+    float s1b0 = 1.0f, s1b1 = 0.0f, s1b2 = 0.0f, s1a1 = 0.0f, s1a2 = 0.0f;
+    float s2b0 = 1.0f, s2b1 = 0.0f, s2b2 = 0.0f, s2a1 = 0.0f, s2a2 = 0.0f;
+    float s1z1 = 0.0f, s1z2 = 0.0f, s2z1 = 0.0f, s2z2 = 0.0f;
+};
+
 class VocalAnalyzer
 {
 public:
-    static constexpr int kFftOrder = 10;
-    static constexpr int kFftSize  = 1 << kFftOrder; // 1024
-    static constexpr int kWaveCap  = 256;
+    static constexpr int kFftOrder  = 11;
+    static constexpr int kFftSize   = 1 << kFftOrder; // 2048 (~23.4 Hz bin res @ 48 kHz)
+    static constexpr int kFftHop    = kFftSize / 2;   // 1024 (50% Hann overlap)
+    static constexpr int kWaveCap   = 256;
+    static constexpr int kF0MinMidi = 33;  // A1 (~55 Hz)
+    static constexpr int kF0Bins    = 72;  // MIDI 33..104 (~3520 Hz)
 
     VocalAnalyzer() : fft(kFftOrder) {}
 
     void prepare(double newSampleRate)
     {
         sampleRate = std::max(8000.0, newSampleRate);
+        fftRing.assign(static_cast<size_t>(kFftSize), 0.0f);
         fftBuf.assign(static_cast<size_t>(kFftSize * 2), 0.0f);
         window.assign(static_cast<size_t>(kFftSize), 0.0f);
         for (int i = 0; i < kFftSize; ++i)
             window[static_cast<size_t>(i)] = 0.5f - 0.5f * std::cos(2.0f * 3.1415926535f * static_cast<float>(i) / static_cast<float>(kFftSize - 1));
 
+        kWeight.prepare(sampleRate);
         reset();
     }
 
@@ -120,20 +226,35 @@ public:
         resetMeasurementAccumulators();
         aScanState.store(static_cast<int>(ScanState::Idle), std::memory_order_relaxed);
         aScanLocked.store(false, std::memory_order_relaxed);
-        aScanTargetSec.store(5.0f, std::memory_order_relaxed);
+        aScanTargetSec.store(8.0f, std::memory_order_relaxed);
+        aManualScan.store(false, std::memory_order_relaxed);
         aVoiceActive.store(false, std::memory_order_relaxed);
         waveBuffer.fill(0.0f);
         waveWritePos.store(0, std::memory_order_relaxed);
     }
 
-    void startGuidedScan(float durationSec = 5.0f)
+    // durationSec <= 0.1f means Manual full-take analysis until user presses finishScanNow()
+    void startGuidedScan(float durationSec = 8.0f)
     {
         aScanLocked.store(false, std::memory_order_relaxed);
         aScanState.store(static_cast<int>(ScanState::Idle), std::memory_order_relaxed);
         resetMeasurementAccumulators();
-        aScanTargetSec.store(std::clamp(durationSec, 0.5f, 15.0f), std::memory_order_relaxed);
+        const bool manual = (durationSec <= 0.1f);
+        aManualScan.store(manual, std::memory_order_relaxed);
+        aScanTargetSec.store(manual ? 0.0f : std::clamp(durationSec, 1.5f, 30.0f), std::memory_order_relaxed);
         resetRequested.store(true, std::memory_order_release);
         aScanState.store(static_cast<int>(ScanState::Scanning), std::memory_order_release);
+    }
+
+    bool finishScanNow()
+    {
+        if (getScanState() != ScanState::Scanning)
+            return false;
+        if (! aHasSignal.load(std::memory_order_relaxed) || aAnalyzedSec.load(std::memory_order_relaxed) < 1.0f)
+            return false;
+        aScanLocked.store(true, std::memory_order_relaxed);
+        aScanState.store(static_cast<int>(ScanState::Complete), std::memory_order_release);
+        return true;
     }
 
     void cancelGuidedScan()
@@ -152,6 +273,8 @@ public:
         const auto st = getScanState();
         if (st == ScanState::Complete) return 1.0f;
         if (st == ScanState::Idle)     return 0.0f;
+        if (aManualScan.load(std::memory_order_relaxed))
+            return std::clamp(aAnalyzedSec.load(std::memory_order_relaxed) / 10.0f, 0.05f, 0.98f);
         const float target = std::max(0.5f, aScanTargetSec.load(std::memory_order_relaxed));
         return std::clamp(aAnalyzedSec.load(std::memory_order_relaxed) / target, 0.0f, 1.0f);
     }
@@ -176,14 +299,14 @@ public:
         if (numSamples <= 0 || window.empty())
             return;
 
-        // Clear audio-thread accumulators cleanly if a new Guided Scan started
         if (resetRequested.exchange(false, std::memory_order_acquire))
         {
             clearLocalAccumulators();
+            kWeight.reset();
             pitchDet.resetChromaHistogram();
         }
 
-        // Always update oscilloscope ring buffer (every 4th sample keeps ~21ms visible at 256 pts)
+        // Real-time waveform display ring buffer
         uint32_t wIdx = waveWritePos.load(std::memory_order_relaxed);
         for (int i = 0; i < numSamples; i += 2)
         {
@@ -199,19 +322,23 @@ public:
         for (int i = 0; i < numSamples; ++i)
         {
             const float s = mono[i];
+            const float ks = kWeight.processSample(s);
             const float absS = std::abs(s);
 
             if (! locked && absS > maxPeak)
                 maxPeak = absS;
 
             rmsBlockSumSq += static_cast<double>(s) * static_cast<double>(s);
+            kBlockSumSq   += static_cast<double>(ks) * static_cast<double>(ks);
             ++rmsBlockSamples;
 
             if (rmsBlockSamples >= rmsWinLen)
             {
-                const float blockRms = static_cast<float>(std::sqrt(rmsBlockSumSq / static_cast<double>(rmsBlockSamples)));
-                const float blockDb  = 20.0f * std::log10(std::max(1e-5f, blockRms));
+                const float blockRms  = static_cast<float>(std::sqrt(rmsBlockSumSq / static_cast<double>(rmsBlockSamples)));
+                const float blockKRms = static_cast<float>(std::sqrt(kBlockSumSq / static_cast<double>(rmsBlockSamples)));
+                const float blockDb   = 20.0f * std::log10(std::max(1e-5f, blockRms));
                 rmsBlockSumSq = 0.0;
+                kBlockSumSq = 0.0;
                 rmsBlockSamples = 0;
 
                 const bool activeNow = (blockRms > 0.004f); // > -48 dBFS active singing/speech
@@ -220,13 +347,14 @@ public:
                 if (locked)
                     continue;
 
-                if (blockRms > 0.0001f && blockRms < 0.05f && blockRms < noiseFloorMin)
-                    noiseFloorMin = 0.7f * noiseFloorMin + 0.3f * blockRms;
+                if (blockRms > 0.00005f && blockRms < 0.04f && blockRms < noiseFloorMin)
+                    noiseFloorMin = 0.65f * noiseFloorMin + 0.35f * blockRms;
 
                 if (activeNow)
                 {
                     ++voicedBlockCount;
                     sumVoicedRmsSq += static_cast<double>(blockRms) * static_cast<double>(blockRms);
+                    sumVoicedKSq   += static_cast<double>(blockKRms) * static_cast<double>(blockKRms);
                     rmsDbSum += static_cast<double>(blockDb);
                     rmsDbSqSum += static_cast<double>(blockDb) * static_cast<double>(blockDb);
                     ++rmsWindowCount;
@@ -237,11 +365,17 @@ public:
 
                     const float avgRms = static_cast<float>(std::sqrt(sumVoicedRmsSq / static_cast<double>(voicedBlockCount)));
                     const float avgDb  = 20.0f * std::log10(std::max(1e-5f, avgRms));
+                    const float meanK  = static_cast<float>(sumVoicedKSq / static_cast<double>(voicedBlockCount));
+                    const float lufs   = -0.691f + 10.0f * std::log10(std::max(1e-10f, meanK));
                     aAvgRmsDb.store(avgDb, std::memory_order_relaxed);
+                    aIntLufs.store(lufs, std::memory_order_relaxed);
                     aRecInputTrimDb.store(std::clamp(-18.0f - avgDb, -12.0f, 16.0f), std::memory_order_relaxed);
 
+                    const float target = aScanTargetSec.load(std::memory_order_relaxed);
                     if (stateInt == static_cast<int>(ScanState::Scanning)
-                        && sec >= aScanTargetSec.load(std::memory_order_relaxed))
+                        && ! aManualScan.load(std::memory_order_relaxed)
+                        && target > 0.1f
+                        && sec >= target)
                     {
                         aScanLocked.store(true, std::memory_order_relaxed);
                         aScanState.store(static_cast<int>(ScanState::Complete), std::memory_order_release);
@@ -252,69 +386,113 @@ public:
             if (locked)
                 continue;
 
-            fftBuf[static_cast<size_t>(fftWritePos)] = s * window[static_cast<size_t>(fftWritePos)];
-            ++fftWritePos;
+            fftRing[static_cast<size_t>(fftRingWrite)] = s;
+            fftRingWrite = (fftRingWrite + 1) % kFftSize;
+            ++fftSamplesSinceHop;
 
-            if (fftWritePos >= kFftSize)
+            if (fftSamplesSinceHop >= kFftHop)
             {
-                fftWritePos = 0;
+                fftSamplesSinceHop = 0;
                 processFftFrame(pitchDet);
             }
         }
     }
 
-    // Overload taking const PitchDetector& for compatibility
     void pushAudio(const float* mono, int numSamples, const dsp::PitchDetector& pitchDet)
     {
         pushAudio(mono, numSamples, const_cast<dsp::PitchDetector&>(pitchDet));
     }
 
-    // UI/Background-thread lock-free read
     VocalProfile getProfile() const
     {
         VocalProfile p;
         p.hasSignal              = aHasSignal.load(std::memory_order_relaxed);
         p.scanState              = getScanState();
         p.scanTargetSeconds      = aScanTargetSec.load(std::memory_order_relaxed);
+        p.isManualScan           = aManualScan.load(std::memory_order_relaxed);
         p.scanProgress01         = getScanProgress01();
         p.voiceCurrentlyActive   = aVoiceActive.load(std::memory_order_relaxed);
         p.recommendedInputTrimDb = aRecInputTrimDb.load(std::memory_order_relaxed);
 
-        p.analyzedSeconds = aAnalyzedSec.load(std::memory_order_relaxed);
-        p.avgRmsDb        = aAvgRmsDb.load(std::memory_order_relaxed);
-        p.peakDb          = aPeakDb.load(std::memory_order_relaxed);
-        p.crestFactorDb   = aCrestDb.load(std::memory_order_relaxed);
-        p.dynamicSpreadDb = aDynSpreadDb.load(std::memory_order_relaxed);
-        p.noiseFloorDb    = aNoiseFloorDb.load(std::memory_order_relaxed);
-        p.subRumbleDb     = aSubDb.load(std::memory_order_relaxed);
-        p.lowBoomDb       = aLowDb.load(std::memory_order_relaxed);
-        p.mudDb           = aMudDb.load(std::memory_order_relaxed);
-        p.presenceDb      = aPresDb.load(std::memory_order_relaxed);
-        p.sibilanceDb     = aSibDb.load(std::memory_order_relaxed);
-        p.airDb           = aAirDb.load(std::memory_order_relaxed);
-        p.sibilancePeakHz = aSibPeakHz.load(std::memory_order_relaxed);
-        p.medianF0Hz      = aMedianF0.load(std::memory_order_relaxed);
-        p.detectedKey     = aKey.load(std::memory_order_relaxed);
-        p.detectedScale   = aScale.load(std::memory_order_relaxed);
-        p.keyConfidence   = aKeyConf.load(std::memory_order_relaxed);
+        p.analyzedSeconds   = aAnalyzedSec.load(std::memory_order_relaxed);
+        p.integratedLufs    = aIntLufs.load(std::memory_order_relaxed);
+        p.avgRmsDb          = aAvgRmsDb.load(std::memory_order_relaxed);
+        p.peakDb            = aPeakDb.load(std::memory_order_relaxed);
+        p.crestFactorDb     = aCrestDb.load(std::memory_order_relaxed);
+        p.dynamicSpreadDb   = aDynSpreadDb.load(std::memory_order_relaxed);
+        p.noiseFloorDb      = aNoiseFloorDb.load(std::memory_order_relaxed);
+        p.snrDb             = std::max(0.0f, p.avgRmsDb - p.noiseFloorDb);
+
+        p.subRumbleDb       = aBandDb[0].load(std::memory_order_relaxed);
+        p.lowBoomDb         = aBandDb[1].load(std::memory_order_relaxed);
+        p.mudDb             = aBandDb[2].load(std::memory_order_relaxed);
+        p.lowMidDb          = aBandDb[3].load(std::memory_order_relaxed);
+        p.nasalDb           = aBandDb[4].load(std::memory_order_relaxed);
+        p.upperMidDb        = aBandDb[5].load(std::memory_order_relaxed);
+        p.presenceDb        = aBandDb[6].load(std::memory_order_relaxed);
+        p.harshDb           = aBandDb[7].load(std::memory_order_relaxed);
+        p.sibilanceDb       = aBandDb[8].load(std::memory_order_relaxed);
+        p.airDb             = aBandDb[9].load(std::memory_order_relaxed);
+
+        for (size_t i = 0; i < 10; ++i)
+        {
+            const float v = aBandDb[i].load(std::memory_order_relaxed);
+            p.dnaBands01[i] = std::clamp((v + 24.0f) / 34.0f, 0.06f, 1.0f);
+        }
+
+        p.mudPeakHz          = aMudPeakHz.load(std::memory_order_relaxed);
+        p.nasalPeakHz        = aNasalPeakHz.load(std::memory_order_relaxed);
+        p.harshPeakHz        = aHarshPeakHz.load(std::memory_order_relaxed);
+        p.sibilancePeakHz    = aSibPeakHz.load(std::memory_order_relaxed);
+        p.spectralCentroidHz = aCentroidHz.load(std::memory_order_relaxed);
+        p.breathinessPct     = aBreathPct.load(std::memory_order_relaxed);
+
+        p.medianF0Hz           = aMedianF0.load(std::memory_order_relaxed);
+        p.minF0Hz              = aMinF0.load(std::memory_order_relaxed);
+        p.maxF0Hz              = aMaxF0.load(std::memory_order_relaxed);
+        p.pitchStabilityPct    = aPitchStabPct.load(std::memory_order_relaxed);
+        p.vibratoDepthCents    = aVibDepthCents.load(std::memory_order_relaxed);
+        p.recommendedVoiceType = aRecVoiceType.load(std::memory_order_relaxed);
+
+        p.detectedKey        = aKey.load(std::memory_order_relaxed);
+        p.detectedScale      = aScale.load(std::memory_order_relaxed);
+        p.keyConfidence      = aKeyConf.load(std::memory_order_relaxed);
 
         if (p.hasSignal)
         {
-            if (p.medianF0Hz > 58.0f)
+            if (p.medianF0Hz > 55.0f)
             {
                 if (p.medianF0Hz < 135.0f)
-                    p.registerLabel = voxcraft::u8("Grave / Bar\xc3\xadtono");
+                    p.registerLabel = voxcraft::u8("Grave / Bar\xc3\xad" "tono");
                 else if (p.medianF0Hz < 195.0f)
-                    p.registerLabel = voxcraft::u8("M\xc3\xa9""dio / Tenor");
+                    p.registerLabel = voxcraft::u8("M\xc3\xa9" "dio / Tenor");
                 else if (p.medianF0Hz < 270.0f)
-                    p.registerLabel = voxcraft::u8("M\xc3\xa9""dio-Agudo / Contralto");
+                    p.registerLabel = voxcraft::u8("M\xc3\xa9" "dio-Agudo / Contralto");
                 else
                     p.registerLabel = "Agudo / Soprano";
+
+                if (p.minF0Hz > 50.0f && p.maxF0Hz >= p.minF0Hz)
+                    p.rangeLabel = midiToNoteName(dsp::PitchDetector::hzToMidi(p.minF0Hz))
+                                 + " - " + midiToNoteName(dsp::PitchDetector::hzToMidi(p.maxF0Hz));
+                else
+                    p.rangeLabel = midiToNoteName(dsp::PitchDetector::hzToMidi(p.medianF0Hz));
             }
             else
             {
-                p.registerLabel = voxcraft::u8("Registo M\xc3\xa9""dio");
+                p.registerLabel = voxcraft::u8("Registo M\xc3\xa9" "dio");
+                p.rangeLabel = "--";
             }
+
+            if (p.lowBoomDb > 4.5f && p.presenceDb < -2.0f)
+                p.timbreLabel = "Quente & Cheio";
+            else if (p.nasalDb > 2.2f)
+                p.timbreLabel = "Nasal / Focado";
+            else if (p.presenceDb > 1.5f || p.airDb > -3.0f)
+                p.timbreLabel = voxcraft::u8("Brilhante & A\xc3\xa9" "reo");
+            else if (p.presenceDb < -6.0f && p.airDb < -11.0f)
+                p.timbreLabel = "Escuro / Abafado";
+            else
+                p.timbreLabel = "Equilibrado";
 
             if (p.sibilanceDb > -4.5f)
                 p.tags.push_back("Sibilant @ " + juce::String(p.sibilancePeakHz / 1000.0f, 1) + "kHz");
@@ -324,12 +502,18 @@ public:
             else if (p.lowBoomDb < -4.5f)
                 p.tags.push_back("Thin low-end");
 
-            if (p.mudDb > 3.0f)
-                p.tags.push_back("Boxy mids");
+            if (p.mudDb > 2.8f)
+                p.tags.push_back("Mud @ " + juce::String(static_cast<int>(p.mudPeakHz)) + "Hz");
+
+            if (p.nasalDb > 2.2f)
+                p.tags.push_back("Nasal @ " + juce::String(static_cast<int>(p.nasalPeakHz)) + "Hz");
+
+            if (p.harshDb > 1.8f)
+                p.tags.push_back("Harsh @ " + juce::String(p.harshPeakHz / 1000.0f, 1) + "kHz");
 
             if (p.presenceDb > 1.5f || p.airDb > -3.0f)
                 p.tags.push_back("Bright voice");
-            else if (p.presenceDb < -6.5f && p.airDb < -12.0f)
+            else if (p.presenceDb < -6.0f && p.airDb < -11.0f)
                 p.tags.push_back("Dark / muffled");
 
             if (p.dynamicSpreadDb > 6.5f || p.crestFactorDb > 14.0f)
@@ -338,7 +522,7 @@ public:
             if (p.noiseFloorDb > -52.0f && p.noiseFloorDb < -15.0f)
                 p.tags.push_back("Room noise");
 
-            if (p.keyConfidence > 0.35f)
+            if (p.keyConfidence > 0.32f)
             {
                 const auto& keys = voxcraft::params::keyChoices();
                 const char* k = keys[static_cast<size_t>(std::clamp(p.detectedKey, 0, 11))];
@@ -352,24 +536,49 @@ public:
     }
 
 private:
+    static juce::String midiToNoteName(float midi)
+    {
+        if (midi < 20.0f) return "--";
+        static constexpr std::array<const char*, 12> names { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        const int rounded = static_cast<int>(std::round(midi));
+        const int pc = ((rounded % 12) + 12) % 12;
+        const int oct = (rounded / 12) - 1;
+        return juce::String(names[static_cast<size_t>(pc)]) + juce::String(oct);
+    }
+
     void clearLocalAccumulators() noexcept
     {
-        fftWritePos = 0;
+        std::fill(fftRing.begin(), fftRing.end(), 0.0f);
+        fftRingWrite = 0;
+        fftSamplesSinceHop = 0;
         frameCount = 0;
         rmsWindowCount = 0;
         rmsBlockSamples = 0;
         rmsBlockSumSq = 0.0;
+        kBlockSumSq = 0.0;
         sumVoicedRmsSq = 0.0;
+        sumVoicedKSq = 0.0;
         voicedBlockCount = 0;
         maxPeak = 0.0f;
         noiseFloorMin = 1.0f;
         rmsDbSum = 0.0;
         rmsDbSqSum = 0.0;
         bandAccum.fill(0.0);
-        sibPeakHzAccum = 0.0;
-        sibPeakWeightSum = 0.0;
-        f0Accum = 0.0;
-        f0Count = 0;
+
+        mudPeakHzAccum = 0.0; mudWeightSum = 0.0;
+        nasalPeakHzAccum = 0.0; nasalWeightSum = 0.0;
+        harshPeakHzAccum = 0.0; harshWeightSum = 0.0;
+        sibPeakHzAccum = 0.0; sibPeakWeightSum = 0.0;
+        centroidAccum = 0.0; centroidWeight = 0.0;
+        breathRatioAccum = 0.0; breathFrames = 0;
+
+        f0Hist.fill(0.0);
+        f0TotalWeight = 0.0;
+        prevF0Midi = 0.0f;
+        vibDeltaAccum = 0.0;
+        vibCount = 0;
+        stabInBandCount = 0;
+        stabTotalCount = 0;
     }
 
     void resetMeasurementAccumulators() noexcept
@@ -379,19 +588,29 @@ private:
         aHasSignal.store(false, std::memory_order_relaxed);
         aAnalyzedSec.store(0.0f, std::memory_order_relaxed);
         aRecInputTrimDb.store(0.0f, std::memory_order_relaxed);
+        aIntLufs.store(-60.0f, std::memory_order_relaxed);
         aAvgRmsDb.store(-60.0f, std::memory_order_relaxed);
         aPeakDb.store(-60.0f, std::memory_order_relaxed);
         aCrestDb.store(10.0f, std::memory_order_relaxed);
         aDynSpreadDb.store(6.0f, std::memory_order_relaxed);
         aNoiseFloorDb.store(-72.0f, std::memory_order_relaxed);
-        aSubDb.store(-12.0f, std::memory_order_relaxed);
-        aLowDb.store(0.0f, std::memory_order_relaxed);
-        aMudDb.store(0.0f, std::memory_order_relaxed);
-        aPresDb.store(0.0f, std::memory_order_relaxed);
-        aSibDb.store(-6.0f, std::memory_order_relaxed);
-        aAirDb.store(-10.0f, std::memory_order_relaxed);
+
+        static constexpr std::array<float, 10> defBands { -12.f, 0.f, 0.f, 0.f, -2.f, 0.f, 0.f, -4.f, -6.f, -10.f };
+        for (size_t i = 0; i < 10; ++i)
+            aBandDb[i].store(defBands[i], std::memory_order_relaxed);
+
+        aMudPeakHz.store(340.0f, std::memory_order_relaxed);
+        aNasalPeakHz.store(1050.0f, std::memory_order_relaxed);
+        aHarshPeakHz.store(3800.0f, std::memory_order_relaxed);
         aSibPeakHz.store(6800.0f, std::memory_order_relaxed);
+        aCentroidHz.store(1850.0f, std::memory_order_relaxed);
+        aBreathPct.store(18.0f, std::memory_order_relaxed);
         aMedianF0.store(0.0f, std::memory_order_relaxed);
+        aMinF0.store(0.0f, std::memory_order_relaxed);
+        aMaxF0.store(0.0f, std::memory_order_relaxed);
+        aPitchStabPct.store(0.0f, std::memory_order_relaxed);
+        aVibDepthCents.store(0.0f, std::memory_order_relaxed);
+        aRecVoiceType.store(0, std::memory_order_relaxed);
         aKey.store(0, std::memory_order_relaxed);
         aScale.store(2, std::memory_order_relaxed);
         aKeyConf.store(0.0f, std::memory_order_relaxed);
@@ -401,7 +620,11 @@ private:
     {
         double sq = 0.0;
         for (int i = 0; i < kFftSize; ++i)
-            sq += static_cast<double>(fftBuf[static_cast<size_t>(i)]) * static_cast<double>(fftBuf[static_cast<size_t>(i)]);
+        {
+            const float s = fftRing[static_cast<size_t>((fftRingWrite + i) % kFftSize)] * window[static_cast<size_t>(i)];
+            fftBuf[static_cast<size_t>(i)] = s;
+            sq += static_cast<double>(s) * static_cast<double>(s);
+        }
         const float frameRms = static_cast<float>(std::sqrt(sq / static_cast<double>(kFftSize)));
         if (frameRms < 0.004f)
             return;
@@ -412,10 +635,14 @@ private:
         const float binHz = static_cast<float>(sampleRate / static_cast<double>(kFftSize));
         const int maxBin = kFftSize / 2;
 
-        std::array<double, 7> bEnergy {};
-        std::array<int, 7> bCount {};
-        float bestSibMag = 0.0f;
-        float bestSibHz  = 6800.0f;
+        std::array<double, 10> bEnergy {};
+        std::array<int, 10> bCount {};
+
+        float bestMudMag = 0.0f, bestMudHz = 340.0f;
+        float bestNasalMag = 0.0f, bestNasalHz = 1050.0f;
+        float bestHarshMag = 0.0f, bestHarshHz = 3800.0f;
+        float bestSibMag = 0.0f, bestSibHz = 6800.0f;
+        double frameMagSum = 0.0, frameWeightedFreq = 0.0;
 
         for (int b = 1; b < maxBin; ++b)
         {
@@ -423,46 +650,70 @@ private:
             const float mag  = fftBuf[static_cast<size_t>(b)];
             const double e   = static_cast<double>(mag) * static_cast<double>(mag);
 
-            int bandIdx = -1;
-            if      (freq >= 20.0f    && freq < 95.0f)    bandIdx = 0;
-            else if (freq >= 95.0f    && freq < 260.0f)   bandIdx = 1;
-            else if (freq >= 260.0f   && freq < 550.0f)   bandIdx = 2;
-            else if (freq >= 550.0f   && freq < 2000.0f)  bandIdx = 3;
-            else if (freq >= 2000.0f  && freq < 4500.0f)  bandIdx = 4;
-            else if (freq >= 4500.0f  && freq < 10500.0f) bandIdx = 5;
-            else if (freq >= 10500.0f && freq < 17500.0f) bandIdx = 6;
-
-            if (bandIdx >= 0)
+            if (freq >= 60.0f && freq <= 16000.0f)
             {
-                bEnergy[static_cast<size_t>(bandIdx)] += e;
-                ++bCount[static_cast<size_t>(bandIdx)];
+                frameMagSum += static_cast<double>(mag);
+                frameWeightedFreq += static_cast<double>(freq) * static_cast<double>(mag);
             }
 
-            if (freq >= 4200.0f && freq <= 10200.0f && mag > bestSibMag)
-            {
-                bestSibMag = mag;
-                bestSibHz  = freq;
-            }
+            if      (freq >= 20.0f    && freq < 80.0f)    { bEnergy[0] += e; ++bCount[0]; }
+            else if (freq >= 80.0f    && freq < 220.0f)   { bEnergy[1] += e; ++bCount[1]; }
+            else if (freq >= 220.0f   && freq < 500.0f)   { bEnergy[2] += e; ++bCount[2]; }
+            else if (freq >= 500.0f   && freq < 800.0f)   { bEnergy[3] += e; ++bCount[3]; }
+            else if (freq >= 800.0f   && freq < 1400.0f)  { bEnergy[4] += e; ++bCount[4]; }
+            else if (freq >= 1400.0f  && freq < 2500.0f)  { bEnergy[5] += e; ++bCount[5]; }
+            else if (freq >= 2500.0f  && freq < 4500.0f)  { bEnergy[6] += e; ++bCount[6]; }
+            else if (freq >= 5000.0f  && freq < 10500.0f) { bEnergy[8] += e; ++bCount[8]; }
+            else if (freq >= 10500.0f && freq < 18000.0f) { bEnergy[9] += e; ++bCount[9]; }
+
+            if (freq >= 3000.0f && freq < 5500.0f)        { bEnergy[7] += e; ++bCount[7]; }
+
+            if (freq >= 220.0f && freq <= 520.0f && mag > bestMudMag)     { bestMudMag = mag;   bestMudHz = freq; }
+            if (freq >= 750.0f && freq <= 1450.0f && mag > bestNasalMag)  { bestNasalMag = mag; bestNasalHz = freq; }
+            if (freq >= 2800.0f && freq <= 5200.0f && mag > bestHarshMag) { bestHarshMag = mag; bestHarshHz = freq; }
+            if (freq >= 4600.0f && freq <= 10200.0f && mag > bestSibMag)  { bestSibMag = mag;   bestSibHz = freq; }
         }
 
         ++frameCount;
-        for (int i = 0; i < 7; ++i)
+        for (int i = 0; i < 10; ++i)
         {
             if (bCount[static_cast<size_t>(i)] > 0)
                 bandAccum[static_cast<size_t>(i)] += bEnergy[static_cast<size_t>(i)] / static_cast<double>(bCount[static_cast<size_t>(i)]);
         }
 
-        if (bestSibMag > 0.01f)
+        if (bestMudMag > 0.01f)   { mudPeakHzAccum += bestMudHz * bestMudMag; mudWeightSum += bestMudMag; }
+        if (bestNasalMag > 0.01f) { nasalPeakHzAccum += bestNasalHz * bestNasalMag; nasalWeightSum += bestNasalMag; }
+        if (bestHarshMag > 0.01f) { harshPeakHzAccum += bestHarshHz * bestHarshMag; harshWeightSum += bestHarshMag; }
+        if (bestSibMag > 0.01f)   { sibPeakHzAccum += bestSibHz * bestSibMag; sibPeakWeightSum += bestSibMag; }
+
+        if (frameMagSum > 1e-6)
         {
-            sibPeakHzAccum += static_cast<double>(bestSibHz) * static_cast<double>(bestSibMag);
-            sibPeakWeightSum += static_cast<double>(bestSibMag);
+            centroidAccum += frameWeightedFreq;
+            centroidWeight += frameMagSum;
         }
 
+        const double totalHighE = bEnergy[8] + bEnergy[9];
+        const double totalLowE  = std::max(1e-9, bEnergy[1] + bEnergy[2] + bEnergy[5]);
+        breathRatioAccum += std::clamp(totalHighE / totalLowE, 0.0, 2.0);
+        ++breathFrames;
+
         const auto est = pitchDet.getEstimate();
-        if (est.voiced && est.frequencyHz > 58.0f)
+        if (est.voiced && est.frequencyHz > 52.0f)
         {
-            f0Accum += static_cast<double>(est.frequencyHz);
-            ++f0Count;
+            const int mBin = std::clamp(static_cast<int>(std::round(est.midiNote)) - kF0MinMidi, 0, kF0Bins - 1);
+            f0Hist[static_cast<size_t>(mBin)] += static_cast<double>(est.confidence);
+            f0TotalWeight += static_cast<double>(est.confidence);
+
+            if (prevF0Midi > 20.0f && std::abs(est.midiNote - prevF0Midi) < 1.5f)
+            {
+                const float diffCents = std::abs(est.midiNote - prevF0Midi) * 100.0f;
+                vibDeltaAccum += static_cast<double>(diffCents);
+                ++vibCount;
+                if (diffCents < 35.0f)
+                    ++stabInBandCount;
+                ++stabTotalCount;
+            }
+            prevF0Midi = est.midiNote;
         }
 
         const float avgRms = (voicedBlockCount > 0)
@@ -484,12 +735,12 @@ private:
             ? 20.0f * std::log10(std::max(1e-5f, noiseFloorMin))
             : -72.0f;
 
-        const double midRef = std::max(1e-9, bandAccum[3]);
-        auto relDb = [&](int idx) -> float
+        const double midRef = std::max(1e-9, bandAccum[5]); // 1400-2500 Hz upper-mid anchor
+        for (size_t i = 0; i < 10; ++i)
         {
-            const double ratio = std::max(1e-9, bandAccum[static_cast<size_t>(idx)]) / midRef;
-            return static_cast<float>(10.0 * std::log10(ratio));
-        };
+            const double ratio = std::max(1e-9, bandAccum[i]) / midRef;
+            aBandDb[i].store(static_cast<float>(10.0 * std::log10(ratio)), std::memory_order_relaxed);
+        }
 
         aHasSignal.store(true, std::memory_order_relaxed);
         aPeakDb.store(peakDb, std::memory_order_relaxed);
@@ -498,17 +749,46 @@ private:
         aNoiseFloorDb.store(noiseDb, std::memory_order_relaxed);
         aRecInputTrimDb.store(std::clamp(-18.0f - avgRmsDb, -12.0f, 16.0f), std::memory_order_relaxed);
 
-        aSubDb.store(relDb(0), std::memory_order_relaxed);
-        aLowDb.store(relDb(1), std::memory_order_relaxed);
-        aMudDb.store(relDb(2), std::memory_order_relaxed);
-        aPresDb.store(relDb(4), std::memory_order_relaxed);
-        aSibDb.store(relDb(5), std::memory_order_relaxed);
-        aAirDb.store(relDb(6), std::memory_order_relaxed);
+        if (mudWeightSum > 0.0)     aMudPeakHz.store(static_cast<float>(mudPeakHzAccum / mudWeightSum), std::memory_order_relaxed);
+        if (nasalWeightSum > 0.0)   aNasalPeakHz.store(static_cast<float>(nasalPeakHzAccum / nasalWeightSum), std::memory_order_relaxed);
+        if (harshWeightSum > 0.0)   aHarshPeakHz.store(static_cast<float>(harshPeakHzAccum / harshWeightSum), std::memory_order_relaxed);
+        if (sibPeakWeightSum > 0.0) aSibPeakHz.store(static_cast<float>(sibPeakHzAccum / sibPeakWeightSum), std::memory_order_relaxed);
+        if (centroidWeight > 0.0)   aCentroidHz.store(static_cast<float>(centroidAccum / centroidWeight), std::memory_order_relaxed);
+        if (breathFrames > 0)       aBreathPct.store(static_cast<float>(std::clamp((breathRatioAccum / breathFrames) * 52.0, 4.0, 95.0)), std::memory_order_relaxed);
 
-        if (sibPeakWeightSum > 0.0)
-            aSibPeakHz.store(static_cast<float>(sibPeakHzAccum / sibPeakWeightSum), std::memory_order_relaxed);
-        if (f0Count > 0)
-            aMedianF0.store(static_cast<float>(f0Accum / static_cast<double>(f0Count)), std::memory_order_relaxed);
+        // Compute true Median F0 & 10%-90% vocal range from 72-bin F0 histogram
+        if (f0TotalWeight > 1.0)
+        {
+            auto percentileMidi = [&](double frac) -> float
+            {
+                const double tgt = f0TotalWeight * frac;
+                double acc = 0.0;
+                for (int b = 0; b < kF0Bins; ++b)
+                {
+                    acc += f0Hist[static_cast<size_t>(b)];
+                    if (acc >= tgt)
+                        return static_cast<float>(kF0MinMidi + b);
+                }
+                return static_cast<float>(kF0MinMidi + kF0Bins / 2);
+            };
+
+            const float medMidi = percentileMidi(0.50);
+            const float lowMidi = percentileMidi(0.10);
+            const float highMidi = percentileMidi(0.90);
+            const float medHz = dsp::PitchDetector::midiToHz(medMidi);
+
+            aMedianF0.store(medHz, std::memory_order_relaxed);
+            aMinF0.store(dsp::PitchDetector::midiToHz(lowMidi), std::memory_order_relaxed);
+            aMaxF0.store(dsp::PitchDetector::midiToHz(highMidi), std::memory_order_relaxed);
+
+            const int recVt = (medHz >= 255.0f) ? 1 : ((medHz >= 145.0f) ? 2 : 3);
+            aRecVoiceType.store(recVt, std::memory_order_relaxed);
+
+            if (vibCount > 0)
+                aVibDepthCents.store(static_cast<float>(std::clamp((vibDeltaAccum / vibCount) * 2.2, 5.0, 140.0)), std::memory_order_relaxed);
+            if (stabTotalCount > 0)
+                aPitchStabPct.store(static_cast<float>(std::clamp(100.0 * static_cast<double>(stabInBandCount) / static_cast<double>(stabTotalCount), 20.0, 99.0)), std::memory_order_relaxed);
+        }
 
         // Krumhansl-Schmuckler key estimation
         const auto chroma = pitchDet.getChromaHistogram();
@@ -528,7 +808,7 @@ private:
                 for (int mode = 1; mode <= 2; ++mode)
                 {
                     const auto& tmpl = (mode == 1) ? kMajor : kMinor;
-                    double meanC = chromaSum / 12.0;
+                    const double meanC = chromaSum / 12.0;
                     double meanT = 0.0;
                     for (double t : tmpl) meanT += t / 12.0;
 
@@ -558,14 +838,20 @@ private:
 
     double sampleRate = 48000.0;
     juce::dsp::FFT fft;
+    KWeightFilter kWeight;
+
+    std::vector<float> fftRing;
     std::vector<float> fftBuf;
     std::vector<float> window;
-    int fftWritePos = 0;
+    int fftRingWrite = 0;
+    int fftSamplesSinceHop = 0;
     int frameCount = 0;
 
     int rmsBlockSamples = 0;
     double rmsBlockSumSq = 0.0;
+    double kBlockSumSq = 0.0;
     double sumVoicedRmsSq = 0.0;
+    double sumVoicedKSq = 0.0;
     int voicedBlockCount = 0;
     int rmsWindowCount = 0;
     double rmsDbSum = 0.0;
@@ -573,11 +859,22 @@ private:
     float maxPeak = 0.0f;
     float noiseFloorMin = 1.0f;
 
-    std::array<double, 7> bandAccum {};
-    double sibPeakHzAccum = 0.0;
-    double sibPeakWeightSum = 0.0;
-    double f0Accum = 0.0;
-    int f0Count = 0;
+    std::array<double, 10> bandAccum {};
+    double mudPeakHzAccum = 0.0, mudWeightSum = 0.0;
+    double nasalPeakHzAccum = 0.0, nasalWeightSum = 0.0;
+    double harshPeakHzAccum = 0.0, harshWeightSum = 0.0;
+    double sibPeakHzAccum = 0.0, sibPeakWeightSum = 0.0;
+    double centroidAccum = 0.0, centroidWeight = 0.0;
+    double breathRatioAccum = 0.0;
+    int breathFrames = 0;
+
+    std::array<double, kF0Bins> f0Hist {};
+    double f0TotalWeight = 0.0;
+    float prevF0Midi = 0.0f;
+    double vibDeltaAccum = 0.0;
+    int vibCount = 0;
+    int stabInBandCount = 0;
+    int stabTotalCount = 0;
 
     std::array<float, kWaveCap> waveBuffer {};
     std::atomic<uint32_t> waveWritePos { 0 };
@@ -585,28 +882,37 @@ private:
     std::atomic<bool>  resetRequested  { false };
     std::atomic<int>   aScanState      { 0 };
     std::atomic<bool>  aScanLocked     { false };
-    std::atomic<float> aScanTargetSec  { 5.0f };
+    std::atomic<float> aScanTargetSec  { 8.0f };
+    std::atomic<bool>  aManualScan     { false };
     std::atomic<bool>  aVoiceActive    { false };
     std::atomic<float> aRecInputTrimDb { 0.0f };
 
-    std::atomic<bool>  aHasSignal    { false };
-    std::atomic<float> aAnalyzedSec  { 0.0f };
-    std::atomic<float> aAvgRmsDb     { -60.0f };
-    std::atomic<float> aPeakDb       { -60.0f };
-    std::atomic<float> aCrestDb      { 10.0f };
-    std::atomic<float> aDynSpreadDb  { 6.0f };
-    std::atomic<float> aNoiseFloorDb { -72.0f };
-    std::atomic<float> aSubDb        { -12.0f };
-    std::atomic<float> aLowDb        { 0.0f };
-    std::atomic<float> aMudDb        { 0.0f };
-    std::atomic<float> aPresDb       { 0.0f };
-    std::atomic<float> aSibDb        { -6.0f };
-    std::atomic<float> aAirDb        { -10.0f };
-    std::atomic<float> aSibPeakHz    { 6800.0f };
-    std::atomic<float> aMedianF0     { 0.0f };
-    std::atomic<int>   aKey          { 0 };
-    std::atomic<int>   aScale        { 2 };
-    std::atomic<float> aKeyConf      { 0.0f };
+    std::atomic<bool>  aHasSignal      { false };
+    std::atomic<float> aAnalyzedSec    { 0.0f };
+    std::atomic<float> aIntLufs        { -60.0f };
+    std::atomic<float> aAvgRmsDb       { -60.0f };
+    std::atomic<float> aPeakDb         { -60.0f };
+    std::atomic<float> aCrestDb        { 10.0f };
+    std::atomic<float> aDynSpreadDb    { 6.0f };
+    std::atomic<float> aNoiseFloorDb   { -72.0f };
+    std::array<std::atomic<float>, 10> aBandDb {};
+
+    std::atomic<float> aMudPeakHz      { 340.0f };
+    std::atomic<float> aNasalPeakHz    { 1050.0f };
+    std::atomic<float> aHarshPeakHz    { 3800.0f };
+    std::atomic<float> aSibPeakHz      { 6800.0f };
+    std::atomic<float> aCentroidHz     { 1850.0f };
+    std::atomic<float> aBreathPct      { 18.0f };
+
+    std::atomic<float> aMedianF0       { 0.0f };
+    std::atomic<float> aMinF0          { 0.0f };
+    std::atomic<float> aMaxF0          { 0.0f };
+    std::atomic<float> aPitchStabPct   { 0.0f };
+    std::atomic<float> aVibDepthCents  { 0.0f };
+    std::atomic<int>   aRecVoiceType   { 0 };
+    std::atomic<int>   aKey            { 0 };
+    std::atomic<int>   aScale          { 2 };
+    std::atomic<float> aKeyConf        { 0.0f };
 };
 
 } // namespace voxcraft::ai
