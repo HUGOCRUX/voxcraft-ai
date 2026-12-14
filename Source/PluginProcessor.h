@@ -69,6 +69,9 @@ public:
 
     juce::String getCurrentPresetName() const;
     void setCurrentPresetName(const juce::String& name);
+    void setTemporaryAIPresetName(const juce::String& name);
+    bool isTemporaryAIPreset() const;
+    void applyScannedVoiceGainLock();
 
     double getLastHostBpm() const noexcept { return lastHostBpm.load(std::memory_order_relaxed); }
 
@@ -105,6 +108,7 @@ private:
 
     mutable std::mutex metaMutex;
     juce::String currentPresetName { "Default Strip" };
+    bool temporaryAIPreset = false;
     int currentProgramIndex = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(VoxCraftAudioProcessor)

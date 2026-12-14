@@ -99,9 +99,12 @@ public:
 
         for (auto& b : delayBuf) std::fill(b.begin(), b.end(), 0.0f);
         delayWrite = 0;
-        delayTimeSmoothed = static_cast<float>(sampleRate * 0.5);
+        delayTimeSmoothed = -1.0f;
         delayLpState = { 0.0f, 0.0f };
         delayHpState = { 0.0f, 0.0f };
+        revInHpState1 = { 0.0f, 0.0f };
+        revInHpState2 = { 0.0f, 0.0f };
+        revInLpState  = { 0.0f, 0.0f };
         revTiltLp = { 0.0f, 0.0f };
         revTiltHp = { 0.0f, 0.0f };
 
@@ -195,6 +198,15 @@ public:
         const float revOutLpAlpha = 1.0f - std::exp(-2.0f * 3.1415926535f * 3200.0f / sr);
         const float revOutHpAlpha = std::exp(-2.0f * 3.1415926535f * 380.0f / sr);
 
+        // Abbey Road Pre-Reverb Vocal EQ shaping (keeps mud & sibilance out of reverb tail)
+        const float abbeyHpHz      = std::clamp(330.0f - revToneNorm * 55.0f, 250.0f, 420.0f);
+        const float abbeyLpHz      = std::clamp(6800.0f + revToneNorm * 1600.0f, 4800.0f, std::min(9200.0f, sr * 0.42f));
+        const float abbeyHpAlpha   = std::exp(-2.0f * 3.1415926535f * abbeyHpHz / sr);
+        const float abbeyLpAlpha   = 1.0f - std::exp(-2.0f * 3.1415926535f * abbeyLpHz / sr);
+
+        // Musical logarithmic reverb mix scaling + clean dry blend
+        const float revMixCurve    = std::pow(revMixNorm, 1.28f) * 1.05f;
+
         // Delay parameters
         const double bpm = std::clamp(p.hostBpm, 40.0, 240.0);
         const double quarterSec = 60.0 / bpm;
@@ -204,6 +216,10 @@ public:
         double targetDelaySec = (p.delaySyncDiv == 11) ? 0.095 : quarterSec * divBeats[static_cast<size_t>(std::clamp(p.delaySyncDiv, 0, 11))];
         const float targetDelaySamp = std::clamp(static_cast<float>(targetDelaySec * sampleRate),
                                                  16.0f, static_cast<float>(delayMaxSamples - 4));
+        if (delayTimeSmoothed < 0.0f)
+            delayTimeSmoothed = targetDelaySamp;
+        const float delSmoothAlpha = 1.0f - std::exp(-1.0f / (0.045f * sr));
+
         const float delMixNorm  = p.delayOn ? std::clamp(p.delayMix / 100.0f, 0.0f, 1.0f) : 0.0f;
         const float delFb       = p.delayOn ? std::clamp(p.delayFeedback / 100.0f, 0.0f, 0.85f) : 0.0f;
         const float delToneNorm = std::clamp(p.delayTone / 100.0f, -1.0f, 1.0f);
@@ -237,7 +253,7 @@ public:
             if (duckNorm > 0.01f && duckEnv > 0.012f)
             {
                 const float excess = std::clamp((duckEnv - 0.012f) * 9.0f, 0.0f, 1.0f);
-                const float maxAtten = 1.0f - 0.87f * duckNorm; // up to ~ -18 dB
+                const float maxAtten = 1.0f - 0.87f * duckNorm;
                 targetDuckGain = 1.0f - (1.0f - maxAtten) * excess;
             }
             duckGainSmooth += ((targetDuckGain < duckGainSmooth) ? duckAtk : duckRel) * (targetDuckGain - duckGainSmooth);
@@ -247,13 +263,26 @@ public:
                 if (db > maxDuckDb) maxDuckDb = db;
             }
 
-            // -------- REVERB (8-channel Hadamard FDN) --------
+            // -------- REVERB (Abbey Road Pre-EQ + 8-channel Hadamard FDN) --------
             float revOutL = 0.0f, revOutR = 0.0f;
             if (revMixNorm > 0.002f)
             {
+                // Abbey Road style pre-reverb conditioning (2-pole HPF ~280-380Hz + 1-pole LPF ~6-8kHz)
+                revInHpState1[0] = (1.0f - abbeyHpAlpha) * dryL + abbeyHpAlpha * revInHpState1[0];
+                const float h1L = dryL - revInHpState1[0];
+                revInHpState2[0] = (1.0f - abbeyHpAlpha) * h1L + abbeyHpAlpha * revInHpState2[0];
+                const float h2L = h1L - revInHpState2[0];
+                revInLpState[0] += abbeyLpAlpha * (h2L - revInLpState[0]);
+
+                revInHpState1[1] = (1.0f - abbeyHpAlpha) * dryR + abbeyHpAlpha * revInHpState1[1];
+                const float h1R = dryR - revInHpState1[1];
+                revInHpState2[1] = (1.0f - abbeyHpAlpha) * h1R + abbeyHpAlpha * revInHpState2[1];
+                const float h2R = h1R - revInHpState2[1];
+                revInLpState[1] += abbeyLpAlpha * (h2R - revInLpState[1]);
+
                 // Pre-delay
-                preDelayBuf[0][static_cast<size_t>(preDelayWrite)] = dryL;
-                preDelayBuf[1][static_cast<size_t>(preDelayWrite)] = dryR;
+                preDelayBuf[0][static_cast<size_t>(preDelayWrite)] = revInLpState[0];
+                preDelayBuf[1][static_cast<size_t>(preDelayWrite)] = revInLpState[1];
                 const int pdRead = (preDelayWrite - preDelaySamp + preDelayMax) % preDelayMax;
                 float xL = preDelayBuf[0][static_cast<size_t>(pdRead)];
                 float xR = preDelayBuf[1][static_cast<size_t>(pdRead)];
@@ -287,7 +316,6 @@ public:
                     const float frac = rpPos - std::floor(rpPos);
                     float val = buf[static_cast<size_t>(idx0)] * (1.0f - frac) + buf[static_cast<size_t>(idx1)] * frac;
 
-                    // Damping LP + HP inside feedback
                     fdnLpState[static_cast<size_t>(l)] += fdnLpAlpha * (val - fdnLpState[static_cast<size_t>(l)]);
                     const float lpVal = fdnLpState[static_cast<size_t>(l)];
                     const float hpOut = lpVal - fdnHpState[static_cast<size_t>(l)];
@@ -296,11 +324,9 @@ public:
                     lineRead[static_cast<size_t>(l)] = hpOut * lineGains[static_cast<size_t>(l)];
                 }
 
-                // 8x8 Orthogonal Hadamard mixing matrix (1/sqrt(8) = 0.35355339)
                 std::array<float, kNumFdnLines> mixed = lineRead;
                 hadamard8(mixed);
 
-                // Shimmer (+1 octave granular feed in Sparkle / Infinite)
                 float shimSample = 0.0f;
                 if (rp.shimmer > 0.001f)
                 {
@@ -308,7 +334,6 @@ public:
                     shimSample = processShimmerOctave(fdnMono) * rp.shimmer;
                 }
 
-                // Inject stereo diffused signal + write back into FDN
                 for (int l = 0; l < kNumFdnLines; ++l)
                 {
                     const float inTap = (l & 1) ? xR : xL;
@@ -318,11 +343,9 @@ public:
                     fdnWrite[static_cast<size_t>(l)] = (fdnWrite[static_cast<size_t>(l)] + 1) % static_cast<int>(buf.size());
                 }
 
-                // Decorrelated stereo tap out
                 revOutL = 0.32f * (lineRead[0] - lineRead[2] + lineRead[4] - lineRead[6]);
                 revOutR = 0.32f * (lineRead[1] - lineRead[3] + lineRead[5] - lineRead[7]);
 
-                // Reverb Tone tilt
                 if (std::abs(revToneNorm) > 0.02f)
                 {
                     revTiltLp[0] += revOutLpAlpha * (revOutL - revTiltLp[0]);
@@ -339,8 +362,8 @@ public:
                         revTiltHp[1] = (1.0f - revOutHpAlpha) * revOutR + revOutHpAlpha * revTiltHp[1];
                         const float hiL = revOutL - revTiltHp[0];
                         const float hiR = revOutR - revTiltHp[1];
-                        revOutL += hiL * revToneNorm * 0.55f;
-                        revOutR += hiR * revToneNorm * 0.55f;
+                        revOutL += hiL * revToneNorm * 0.50f;
+                        revOutR += hiR * revToneNorm * 0.50f;
                     }
                 }
             }
@@ -349,20 +372,19 @@ public:
             float delOutL = 0.0f, delOutR = 0.0f;
             if (p.delayOn && delMixNorm > 0.002f)
             {
-                delayTimeSmoothed += 0.001f * (targetDelaySamp - delayTimeSmoothed);
+                delayTimeSmoothed += delSmoothAlpha * (targetDelaySamp - delayTimeSmoothed);
 
-                float rp = static_cast<float>(delayWrite) - delayTimeSmoothed;
-                while (rp < 0.0f) rp += static_cast<float>(delayMaxSamples);
-                const int idx0 = static_cast<int>(rp) % delayMaxSamples;
+                float rpPos = static_cast<float>(delayWrite) - delayTimeSmoothed;
+                while (rpPos < 0.0f) rpPos += static_cast<float>(delayMaxSamples);
+                const int idx0 = static_cast<int>(rpPos) % delayMaxSamples;
                 const int idx1 = (idx0 + 1) % delayMaxSamples;
-                const float frac = rp - std::floor(rp);
+                const float frac = rpPos - std::floor(rpPos);
 
                 const float rawL = delayBuf[0][static_cast<size_t>(idx0)] * (1.0f - frac)
                                  + delayBuf[0][static_cast<size_t>(idx1)] * frac;
                 const float rawR = delayBuf[1][static_cast<size_t>(idx0)] * (1.0f - frac)
                                  + delayBuf[1][static_cast<size_t>(idx1)] * frac;
 
-                // Filter delay feedback/output
                 delayLpState[0] += delLpAlpha * (rawL - delayLpState[0]);
                 delayLpState[1] += delLpAlpha * (rawR - delayLpState[1]);
                 const float hpL = delayLpState[0] - delayHpState[0];
@@ -373,18 +395,17 @@ public:
                 delOutL = hpL;
                 delOutR = hpR;
 
-                // Ping-pong cross feedback (L feeds R, R feeds L) with soft safety clip
-                const float nextL = std::tanh((dryMono * 0.85f + delOutR * delFb) * 0.9f) / 0.9f;
-                const float nextR = std::tanh((dryR    * 0.35f + delOutL * delFb) * 0.9f) / 0.9f;
+                const float nextL = std::tanh((dryMono * 0.82f + delOutR * delFb) * 0.9f) / 0.9f;
+                const float nextR = std::tanh((dryR    * 0.34f + delOutL * delFb) * 0.9f) / 0.9f;
                 delayBuf[0][static_cast<size_t>(delayWrite)] = nextL;
                 delayBuf[1][static_cast<size_t>(delayWrite)] = nextR;
                 delayWrite = (delayWrite + 1) % delayMaxSamples;
             }
 
             // Combine dry + ducked Space tails
-            const float wetGainRev = revMixNorm * duckGainSmooth;
+            const float wetGainRev = revMixCurve * duckGainSmooth;
             const float wetGainDel = delMixNorm * duckGainSmooth;
-            const float dryGain    = 1.0f - 0.25f * revMixNorm;
+            const float dryGain    = 1.0f - 0.16f * revMixNorm;
 
             ch0[i] = dryL * dryGain + revOutL * wetGainRev + delOutL * wetGainDel;
             if (ch1)
@@ -486,6 +507,9 @@ private:
     float delayTimeSmoothed = 24000.0f;
     std::array<float, 2> delayLpState {};
     std::array<float, 2> delayHpState {};
+    std::array<float, 2> revInHpState1 {};
+    std::array<float, 2> revInHpState2 {};
+    std::array<float, 2> revInLpState {};
     std::array<float, 2> revTiltLp {};
     std::array<float, 2> revTiltHp {};
 

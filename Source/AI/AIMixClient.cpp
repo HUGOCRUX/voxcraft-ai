@@ -113,11 +113,14 @@ void AIMixClient::requestMixAsync(const juce::String& userPrompt,
     busy.store(true, std::memory_order_relaxed);
 
     std::lock_guard<std::mutex> lock(workerMutex);
-    workerThread = std::thread([this, cfgSnapshot, effProvider, sysPrompt, usrPrompt,
+    workerThread = std::thread([this, cfgSnapshot, effProvider, sysPrompt, usrPrompt, userPrompt,
                                 offlineFallback = std::move(offlineResult),
                                 cb = std::move(onComplete)]() mutable
     {
         AIMixResult result = executeCloudRequest(cfgSnapshot, effProvider, sysPrompt, usrPrompt, cancelRequested);
+
+        if (result.success && result.suggestedPresetName.isEmpty())
+            result.suggestedPresetName = MixPromptBuilder::buildPromptPresetName(userPrompt);
 
         if (! result.success && cfgSnapshot.fallbackToOfflineOnError && ! cancelRequested.load(std::memory_order_relaxed))
         {

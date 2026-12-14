@@ -13,15 +13,15 @@ public:
     explicit SettingsOverlay(voxcraft::ai::AIMixClient& client, std::function<void()> onClosed)
         : aiClient(client), closedCb(std::move(onClosed))
     {
-        titleLbl.setText("CONFIGURAÇÃO DA IA (VOXCRAFT BUDDY)", juce::dontSendNotification);
-        titleLbl.setFont(makeFont(15.0f, true));
+        titleLbl.setText(voxcraft::u8("CONFIGURA\xc3\x87\xc3\x83O DA IA (VOXCRAFT BUDDY)"), juce::dontSendNotification);
+        titleLbl.setFont(makeFont(15.5f, true));
         titleLbl.setColour(juce::Label::textColourId, palette::textMain);
         addAndMakeVisible(titleLbl);
 
         helpLbl.setText(
-            "Auto deteta automaticamente a API Key (AIza=Gemini, sk-ant=Claude, sk-=OpenAI) ou usa o Motor Offline.\n"
-            "Recomendado: OpenAI (gpt-4.1-mini) ou Google Gemini (gemini-2.5-flash, gratuito no Google AI Studio).\n"
-            "Para uso comercial futuro, aponta Custom Proxy para o teu Cloudflare Worker (/api/mix).",
+            voxcraft::u8("O modo Auto deteta automaticamente a tua API Key (AIza=Gemini, sk-ant=Claude, sk-=OpenAI) ou usa o Motor Offline.\n"
+                         "Recomendado: Google Gemini (gemini-2.5-flash, gratuito no AI Studio) ou OpenAI (gpt-4.1-mini).\n"
+                         "Para uso comercial futuro, aponta Custom Proxy para o teu Cloudflare Worker (/api/mix)."),
             juce::dontSendNotification);
         helpLbl.setFont(makeFont(11.5f));
         helpLbl.setColour(juce::Label::textColourId, palette::textMuted);
@@ -47,7 +47,7 @@ public:
         apiKeyEdit.setTextToShowWhenEmpty("Cola aqui a tua API key (opcional se usares Offline)...", palette::textDim);
         addAndMakeVisible(apiKeyEdit);
 
-        showKeyBtn.setButtonText("Show");
+        showKeyBtn.setButtonText("Ver");
         showKeyBtn.setClickingTogglesState(true);
         showKeyBtn.onClick = [this]
         {
@@ -55,7 +55,7 @@ public:
         };
         addAndMakeVisible(showKeyBtn);
 
-        modelLbl.setText("Model (opcional):", juce::dontSendNotification);
+        modelLbl.setText("Modelo (opcional):", juce::dontSendNotification);
         modelLbl.setFont(makeFont(12.0f, true));
         addAndMakeVisible(modelLbl);
 
@@ -69,13 +69,13 @@ public:
         urlEdit.setTextToShowWhenEmpty("https://your-worker.workers.dev/api/mix  (ou http://localhost:11434/v1/chat/completions)", palette::textDim);
         addAndMakeVisible(urlEdit);
 
-        fallbackBtn.setButtonText("Usar Motor Offline automaticamente se a Cloud falhar ou estiver sem internet");
+        fallbackBtn.setButtonText(voxcraft::u8("Usar Motor Offline automaticamente se a Cloud falhar ou estiver sem internet"));
         fallbackBtn.setToggleState(true, juce::dontSendNotification);
         addAndMakeVisible(fallbackBtn);
 
         saveBtn.setButtonText("Guardar");
         saveBtn.setColour(juce::TextButton::buttonColourId, palette::accentAI.withAlpha(0.28f));
-        saveBtn.setColour(juce::TextButton::textColourOffId, palette::accentAI.brighter(0.3f));
+        saveBtn.setColour(juce::TextButton::textColourOffId, palette::accentAI.brighter(0.35f));
         saveBtn.onClick = [this]
         {
             voxcraft::ai::AIConfig cfg;
@@ -111,14 +111,11 @@ public:
 
     void paint(juce::Graphics& g) override
     {
-        g.setColour(juce::Colours::black.withAlpha(0.72f));
+        g.setColour(juce::Colours::black.withAlpha(0.76f));
         g.fillAll();
 
         auto modal = getModalBounds().toFloat();
-        g.setColour(palette::bgPanel);
-        g.fillRoundedRectangle(modal, 12.0f);
-        g.setColour(palette::accentTune.withAlpha(0.65f));
-        g.drawRoundedRectangle(modal, 12.0f, 1.5f);
+        drawGlassCard(g, modal, 12.0f, palette::accentTune, true);
     }
 
     void resized() override
@@ -127,7 +124,7 @@ public:
 
         titleLbl.setBounds(modal.removeFromTop(26));
         modal.removeFromTop(6);
-        helpLbl.setBounds(modal.removeFromTop(52));
+        helpLbl.setBounds(modal.removeFromTop(54));
         modal.removeFromTop(10);
 
         auto row = [&](juce::Label& l, juce::Component& c, int h = 30)
@@ -163,7 +160,7 @@ private:
     {
         const int w = std::min(620, getWidth() - 40);
         const int h = std::min(400, getHeight() - 40);
-        return getLocalBounds().withSizeKeepingCentre(w, h);
+        return juce::Rectangle<int>((getWidth() - w) / 2, (getHeight() - h) / 2, w, h);
     }
 
     voxcraft::ai::AIMixClient& aiClient;

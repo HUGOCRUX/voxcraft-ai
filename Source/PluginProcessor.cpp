@@ -59,6 +59,9 @@ voxcraft::dsp::ChainParams VoxCraftAudioProcessor::readChainParams() const noexc
     auto getI = [&](const char* id) -> int  { return static_cast<int>(std::round(getF(id))); };
 
     voxcraft::dsp::ChainParams p;
+    p.masterBypass = getB(pid::masterBypass);
+    p.autoGain     = getB(pid::autoGain);
+    p.globalPanPct = getF(pid::globalPan);
     p.inputGainDb  = getF(pid::inputGain);
     p.outputGainDb = getF(pid::outputGain);
     p.globalMixPct = getF(pid::globalMix);
@@ -288,6 +291,33 @@ void VoxCraftAudioProcessor::setCurrentPresetName(const juce::String& name)
 {
     std::lock_guard<std::mutex> lock(metaMutex);
     currentPresetName = name;
+    temporaryAIPreset = false;
+}
+
+void VoxCraftAudioProcessor::setTemporaryAIPresetName(const juce::String& name)
+{
+    std::lock_guard<std::mutex> lock(metaMutex);
+    currentPresetName = name.trim().isNotEmpty() ? name.trim() : juce::String("AI: Custom Mix");
+    temporaryAIPreset = true;
+    currentProgramIndex = -1;
+}
+
+bool VoxCraftAudioProcessor::isTemporaryAIPreset() const
+{
+    std::lock_guard<std::mutex> lock(metaMutex);
+    return temporaryAIPreset;
+}
+
+void VoxCraftAudioProcessor::applyScannedVoiceGainLock()
+{
+    if (auto* raw = apvts.getRawParameterValue(pid::autoGain))
+    {
+        if (raw->load(std::memory_order_relaxed) < 0.5f)
+            return;
+    }
+    const auto prof = vocalAnalyzer.getProfile();
+    if (prof.hasSignal)
+        vocalChain.applyMeasuredInputTrimDb(prof.recommendedInputTrimDb);
 }
 
 int VoxCraftAudioProcessor::getNumPrograms()
@@ -297,7 +327,7 @@ int VoxCraftAudioProcessor::getNumPrograms()
 
 int VoxCraftAudioProcessor::getCurrentProgram()
 {
-    return currentProgramIndex;
+    return std::max(0, currentProgramIndex);
 }
 
 void VoxCraftAudioProcessor::setCurrentProgram(int index)
@@ -324,6 +354,7 @@ void VoxCraftAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
     state.setProperty("voxcraft_preset_name", getCurrentPresetName(), nullptr);
+    state.setProperty("voxcraft_preset_temp", isTemporaryAIPreset(), nullptr);
     std::unique_ptr<juce::XmlElement> xml(state.createXml());
     copyXmlToBinary(*xml, destData);
 }
@@ -335,7 +366,11 @@ void VoxCraftAudioProcessor::setStateInformation(const void* data, int sizeInByt
     {
         auto tree = juce::ValueTree::fromXml(*xmlState);
         if (tree.hasProperty("voxcraft_preset_name"))
-            setCurrentPresetName(tree.getProperty("voxcraft_preset_name").toString());
+        {
+            std::lock_guard<std::mutex> lock(metaMutex);
+            currentPresetName = tree.getProperty("voxcraft_preset_name").toString();
+            temporaryAIPreset = static_cast<bool>(tree.getProperty("voxcraft_preset_temp", false));
+        }
         apvts.replaceState(tree);
 
         for (const auto& s : voxcraft::params::getAllSpecs())

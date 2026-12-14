@@ -50,6 +50,8 @@ public:
         }
         harshEnv = 0.0f;
         dynamicAirDb = 0.0f;
+        smoothedParams = {};
+        hasSmoothed = false;
         lastApplied = {};
         forceUpdate = true;
     }
@@ -62,28 +64,51 @@ public:
         updateSnapshot(p);
 
         if (! p.active)
+        {
+            hasSmoothed = false;
             return;
+        }
 
-        updateFiltersIfNeeded(p);
+        if (! hasSmoothed)
+        {
+            smoothedParams = p;
+            hasSmoothed = true;
+            forceUpdate = true;
+        }
 
         const int numCh = std::min(2, buffer.getNumChannels());
-        const bool harmonicChar = (p.eqCharacter == 3 || p.eqCharacter == 5); // Classic or Tube subtle analog color
-        const float satDrive = (p.eqCharacter == 5) ? 0.25f : 0.14f;
+        const bool harmonicChar = (p.eqCharacter == 3 || p.eqCharacter == 5);
+        const float satDrive = (p.eqCharacter == 5) ? 0.24f : 0.14f;
 
-        // Measure 6-9.5 kHz harshness for Dynamic Air backoff
+        const float sr = static_cast<float>(sampleRate);
         const float airNorm = std::clamp(p.airPct / 100.0f, 0.0f, 1.0f);
-        const float atk = 1.0f - std::exp(-1.0f / (0.004f * static_cast<float>(sampleRate)));
-        const float rel = 1.0f - std::exp(-1.0f / (0.080f * static_cast<float>(sampleRate)));
+        const float atk = 1.0f - std::exp(-1.0f / (0.004f * sr));
+        const float rel = 1.0f - std::exp(-1.0f / (0.080f * sr));
+        const float subAlpha = 1.0f - std::exp(-32.0f / (0.022f * sr));
 
         float* ch0 = buffer.getWritePointer(0);
         float* ch1 = (numCh > 1) ? buffer.getWritePointer(1) : nullptr;
 
         for (int i = 0; i < numSamples; ++i)
         {
+            if ((i & 31) == 0)
+            {
+                smoothedParams.active      = p.active;
+                smoothedParams.eqCharacter = p.eqCharacter;
+                smoothedParams.lowCutHz   += subAlpha * (p.lowCutHz   - smoothedParams.lowCutHz);
+                smoothedParams.highCutHz  += subAlpha * (p.highCutHz  - smoothedParams.highCutHz);
+                smoothedParams.lowGainDb  += subAlpha * (p.lowGainDb  - smoothedParams.lowGainDb);
+                smoothedParams.midFreqHz  += subAlpha * (p.midFreqHz  - smoothedParams.midFreqHz);
+                smoothedParams.midGainDb  += subAlpha * (p.midGainDb  - smoothedParams.midGainDb);
+                smoothedParams.midQ       += subAlpha * (p.midQ       - smoothedParams.midQ);
+                smoothedParams.highGainDb += subAlpha * (p.highGainDb - smoothedParams.highGainDb);
+                smoothedParams.airPct     += subAlpha * (p.airPct     - smoothedParams.airPct);
+                updateFiltersIfNeeded(smoothedParams);
+            }
+
             float sL = ch0[i];
             float sR = ch1 ? ch1[i] : sL;
 
-            // Core EQ chain
             sL = hpf1[0].process(sL);
             sL = hpf2[0].process(sL);
             sL = lpf[0].process(sL);
@@ -111,14 +136,14 @@ public:
                 if (ch1) sR = subtleTubeColor(sR, satDrive);
             }
 
-            // Dynamic Air @ 12 kHz: backs off smoothly when 7.5 kHz harsh energy spikes
+            // Dynamic Air @ 12 kHz (smooth 6.5 dB ceiling, backs off when 7.5 kHz harsh energy spikes)
             const float harshBand = std::abs(harshDet[0].process(0.5f * (sL + sR)));
             harshEnv += ((harshBand > harshEnv) ? atk : rel) * (harshBand - harshEnv);
 
             if ((i & 15) == 0)
             {
-                const float maxAirDb = 8.5f * airNorm;
-                const float backoff = std::clamp((harshEnv - 0.045f) * 45.0f, 0.0f, 0.78f);
+                const float maxAirDb = 6.5f * airNorm;
+                const float backoff = std::clamp((harshEnv - 0.040f) * 42.0f, 0.0f, 0.78f);
                 const float targetAirDb = maxAirDb * (1.0f - backoff);
                 dynamicAirDb += 0.25f * (targetAirDb - dynamicAirDb);
                 for (int ch = 0; ch < numCh; ++ch)
@@ -157,7 +182,7 @@ public:
         const double sr = sampleRate;
         Biquad hp1, hp2, lp, ls, mb, hs, cb1, cb2, air;
         configureFilterSet(sr, p, hp1, hp2, lp, ls, mb, hs, cb1, cb2);
-        air.setHighShelf(sr, 11800.0, 0.65, 8.5 * std::clamp(static_cast<double>(p.airPct) / 100.0, 0.0, 1.0));
+        air.setHighShelf(sr, 11800.0, 0.65, 6.5 * std::clamp(static_cast<double>(p.airPct) / 100.0, 0.0, 1.0));
 
         const double omega = 2.0 * 3.14159265358979323846 * static_cast<double>(freqHz) / sr;
         double mag = 1.0;
@@ -416,6 +441,8 @@ private:
     }
 
     double sampleRate = 48000.0;
+    ToneParams smoothedParams;
+    bool hasSmoothed = false;
     ToneParams lastApplied;
     bool forceUpdate = true;
 

@@ -64,10 +64,11 @@ public:
 
         switch (type)
         {
-            case 1: // Widener (micro-delay + complementary stereo M/S air)
+            case 1: // Widener (micro-delay + mono-safe HPF M/S air)
             {
                 const float haasSamples = std::clamp(0.011f * sr, 8.0f, static_cast<float>(delayMax - 8));
                 const float widthBoost = amt * 0.65f;
+                const float sideHpAlpha = std::exp(-2.0f * 3.14159265f * 260.0f / sr);
                 for (int i = 0; i < numSamples; ++i)
                 {
                     const float l = ch0[i];
@@ -80,7 +81,10 @@ public:
                     delayWrite = (delayWrite + 1) % delayMax;
 
                     const float mid  = 0.5f * (l + r);
-                    const float side = 0.5f * (l - r) + 0.35f * (dr - dl) * amt;
+                    const float sideRaw = 0.5f * (l - r) + 0.32f * (dr - dl) * amt;
+                    // HPF Side above 260 Hz keeps vocal fundamental rock-solid in center/mono
+                    hpState[0] = (1.0f - sideHpAlpha) * sideRaw + sideHpAlpha * hpState[0];
+                    const float side = sideRaw - hpState[0];
                     const float outL = mid + side * (1.0f + widthBoost);
                     const float outR = mid - side * (1.0f + widthBoost);
 
@@ -109,8 +113,8 @@ public:
                     delayWrite = (delayWrite + 1) % delayMax;
 
                     const float mix = 0.52f * amt;
-                    ch0[i] = l * (1.0f - 0.3f * mix) + wL * mix;
-                    if (ch1) ch1[i] = r * (1.0f - 0.3f * mix) + wR * mix;
+                    ch0[i] = l * (1.0f - 0.35f * mix) + wL * mix;
+                    if (ch1) ch1[i] = r * (1.0f - 0.35f * mix) + wR * mix;
                 }
                 break;
             }
@@ -216,25 +220,25 @@ public:
 
                     const float ensL = (v1L + v2L + v3L) * 0.333f;
                     const float ensR = (v1R + v2R + v3R) * 0.333f;
-                    const float mix = 0.65f * amt;
-                    ch0[i] = l * (1.0f - 0.35f * mix) + ensL * mix;
-                    if (ch1) ch1[i] = r * (1.0f - 0.35f * mix) + ensR * mix;
+                    const float mix = 0.62f * amt;
+                    ch0[i] = l * (1.0f - 0.38f * mix) + ensL * mix;
+                    if (ch1) ch1[i] = r * (1.0f - 0.38f * mix) + ensR * mix;
                 }
                 break;
             }
 
-            case 6: // Distortion (punchy asymmetric overdrive + cabinet tone)
+            case 6: // Distortion (level-compensated punchy asymmetric overdrive + cabinet tone)
             {
-                const float drive = 1.0f + amt * 9.0f;
-                const float lpAlpha = 1.0f - std::exp(-2.0f * 3.14159265f * 6800.0f / sr);
-                const float norm = 1.0f / std::max(0.5f, std::tanh(drive * 0.6f));
+                const float drive = 1.0f + amt * 7.5f;
+                const float lpAlpha = 1.0f - std::exp(-2.0f * 3.14159265f * 5800.0f / sr);
+                const float comp = 1.0f / std::pow(drive, 0.58f);
                 for (int i = 0; i < numSamples; ++i)
                 {
                     for (int ch = 0; ch < numCh; ++ch)
                     {
                         float* ptr = (ch == 0) ? ch0 : ch1;
                         const float x = ptr[i];
-                        const float d = std::tanh(x * drive + 0.12f * x * x * drive) * norm;
+                        const float d = std::tanh(x * drive + 0.12f * x * x * drive) * comp;
                         lpState[static_cast<size_t>(ch)] += lpAlpha * (d - lpState[static_cast<size_t>(ch)]);
                         const float dc = removeDc(ch, lpState[static_cast<size_t>(ch)]);
                         ptr[i] = x * (1.0f - amt * 0.75f) + dc * (amt * 0.75f);
@@ -243,17 +247,18 @@ public:
                 break;
             }
 
-            case 7: // Analog Warmth (transformer even-harmonic saturation + silky top)
+            case 7: // Analog Warmth (level-matched transformer saturation + silky top)
             {
-                const float drive = 1.0f + amt * 2.2f;
+                const float drive = 1.0f + amt * 2.0f;
                 const float lpAlpha = 1.0f - std::exp(-2.0f * 3.14159265f * 10500.0f / sr);
+                const float comp = 1.0f / std::pow(drive, 0.45f);
                 for (int i = 0; i < numSamples; ++i)
                 {
                     for (int ch = 0; ch < numCh; ++ch)
                     {
                         float* ptr = (ch == 0) ? ch0 : ch1;
                         const float x = ptr[i];
-                        const float sat = std::tanh(x * drive + 0.16f * x * x) / std::tanh(drive);
+                        const float sat = std::tanh(x * drive + 0.14f * x * x) * comp;
                         lpState[static_cast<size_t>(ch)] += lpAlpha * (sat - lpState[static_cast<size_t>(ch)]);
                         const float dc = removeDc(ch, lpState[static_cast<size_t>(ch)]);
                         ptr[i] = x * (1.0f - amt * 0.8f) + dc * (amt * 0.8f);
@@ -262,18 +267,21 @@ public:
                 break;
             }
 
-            case 8: // Tube Drive (rich triode overdrive)
+            case 8: // Tube Drive (level-matched triode overdrive)
             {
-                const float drive = 1.0f + amt * 4.5f;
-                const float lpAlpha = 1.0f - std::exp(-2.0f * 3.14159265f * 8800.0f / sr);
+                const float drive = 1.0f + amt * 3.8f;
+                const float lpAlpha = 1.0f - std::exp(-2.0f * 3.14159265f * 8200.0f / sr);
+                const float comp = 1.0f / std::pow(drive, 0.52f);
+                const float bias = 0.14f * amt;
+                const float biasOff = std::tanh(bias);
                 for (int i = 0; i < numSamples; ++i)
                 {
                     for (int ch = 0; ch < numCh; ++ch)
                     {
                         float* ptr = (ch == 0) ? ch0 : ch1;
                         const float x = ptr[i];
-                        const float xd = x * drive + 0.15f * amt;
-                        const float sat = (std::tanh(xd) - std::tanh(0.15f * amt)) / std::max(0.5f, std::tanh(drive * 0.85f));
+                        const float xd = x * drive + bias;
+                        const float sat = (std::tanh(xd) - biasOff) * comp;
                         lpState[static_cast<size_t>(ch)] += lpAlpha * (sat - lpState[static_cast<size_t>(ch)]);
                         const float dc = removeDc(ch, lpState[static_cast<size_t>(ch)]);
                         ptr[i] = x * (1.0f - amt * 0.8f) + dc * (amt * 0.8f);
@@ -282,13 +290,15 @@ public:
                 break;
             }
 
-            case 9: // Lo-Fi Tape (bandlimit + wow + soft tape crush)
+            case 9: // Lo-Fi Tape (level-matched bandlimit + wow + tape crush)
             {
                 const float hpAlpha = std::exp(-2.0f * 3.14159265f * (180.0f + 160.0f * amt) / sr);
                 const float lpAlpha = 1.0f - std::exp(-2.0f * 3.14159265f * (9500.0f - 5200.0f * amt) / sr);
                 const float inc = (2.0f * 3.14159265f * 1.6f) / sr;
                 const float baseD = 0.006f * sr;
                 const float modD  = (0.0018f * amt) * sr;
+                const float drive = 1.0f + 2.0f * amt;
+                const float comp  = 1.0f / std::pow(drive, 0.45f);
                 for (int i = 0; i < numSamples; ++i)
                 {
                     const float l = ch0[i];
@@ -307,7 +317,7 @@ public:
                         float* ptr = (ch == 0) ? ch0 : ch1;
                         const float dry = ptr[i];
                         const float w = (ch == 0) ? wL : wR;
-                        const float sat = std::tanh(w * (1.0f + 2.4f * amt)) * 0.9f;
+                        const float sat = std::tanh(w * drive) * comp;
                         const size_t c = static_cast<size_t>(ch);
                         hpState[c] = (1.0f - hpAlpha) * sat + hpAlpha * hpState[c];
                         const float hp = sat - hpState[c];
@@ -318,10 +328,12 @@ public:
                 break;
             }
 
-            case 10: // Phone (380 Hz - 3.1 kHz bandpass + crisp telephone drive)
+            case 10: // Phone (380 Hz - 3.1 kHz bandpass + level-matched crunch)
             {
                 const float hpAlpha = std::exp(-2.0f * 3.14159265f * 420.0f / sr);
                 const float lpAlpha = 1.0f - std::exp(-2.0f * 3.14159265f * 2900.0f / sr);
+                const float drive = 1.8f + 1.5f * amt;
+                const float comp  = 1.0f / std::pow(drive, 0.42f);
                 for (int i = 0; i < numSamples; ++i)
                 {
                     for (int ch = 0; ch < numCh; ++ch)
@@ -329,14 +341,13 @@ public:
                         float* ptr = (ch == 0) ? ch0 : ch1;
                         const float x = ptr[i];
                         const size_t c = static_cast<size_t>(ch);
-                        // 2-stage HPF + LP + harmonic crunch
                         hpState[c] = (1.0f - hpAlpha) * x + hpAlpha * hpState[c];
                         const float h1 = x - hpState[c];
                         hpState2[c] = (1.0f - hpAlpha) * h1 + hpAlpha * hpState2[c];
                         const float h2 = h1 - hpState2[c];
 
                         lpState[c] += lpAlpha * (h2 - lpState[c]);
-                        const float phone = std::tanh(lpState[c] * (2.2f + 1.8f * amt)) * 0.85f;
+                        const float phone = std::tanh(lpState[c] * drive) * comp;
                         ptr[i] = x * (1.0f - amt) + phone * amt;
                     }
                 }

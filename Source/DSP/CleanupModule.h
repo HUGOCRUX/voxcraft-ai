@@ -68,34 +68,39 @@ public:
             const float focusClamped = std::clamp(p.deesserFocus, 3500.0f, static_cast<float>(sampleRate * 0.42));
             for (int ch = 0; ch < 2; ++ch)
             {
-                deessSideBp[ch].setBandPass(sampleRate, focusClamped, 1.5);
+                deessSideBp[ch].setBandPass(sampleRate, focusClamped, 2.1);
                 deessSideLp[ch].setLowPass(sampleRate, 2400.0, 0.707);
                 gateHp[ch].setHighPass(sampleRate, 110.0, 0.707);
             }
         }
 
+        const float sr        = static_cast<float>(sampleRate);
         const float deessNorm = std::clamp(p.deesserAmount / 100.0f, 0.0f, 1.0f);
         const float gateNorm  = std::clamp(p.gateAmount / 100.0f, 0.0f, 1.0f);
 
-        // Time constants
-        const float sibAtk = 1.0f - std::exp(-1.0f / (0.0012f * static_cast<float>(sampleRate)));
-        const float sibRel = 1.0f - std::exp(-1.0f / (0.035f  * static_cast<float>(sampleRate)));
-        const float bodyAtk = 1.0f - std::exp(-1.0f / (0.006f * static_cast<float>(sampleRate)));
-        const float bodyRel = 1.0f - std::exp(-1.0f / (0.065f * static_cast<float>(sampleRate)));
+        // Precomputed time constants (zero exp() inside inner loop)
+        const float sibAtk  = 1.0f - std::exp(-1.0f / (0.0012f * sr));
+        const float sibRel  = 1.0f - std::exp(-1.0f / (0.035f  * sr));
+        const float bodyAtk = 1.0f - std::exp(-1.0f / (0.006f  * sr));
+        const float bodyRel = 1.0f - std::exp(-1.0f / (0.065f  * sr));
 
-        const float gAtk = 1.0f - std::exp(-1.0f / (0.0035f * static_cast<float>(sampleRate)));
+        const float gateDetAtk = 1.0f - std::exp(-1.0f / (0.002f * sr));
+        const float gateDetRel = 1.0f - std::exp(-1.0f / (0.048f * sr));
+        const float dAtk       = 1.0f - std::exp(-1.0f / (0.0014f * sr));
+        const float dRel       = 1.0f - std::exp(-1.0f / (0.042f  * sr));
+
+        const float gAtk    = 1.0f - std::exp(-1.0f / (0.0035f * sr));
         const float gRelSec = std::clamp(p.gateRelease, 20.0f, 600.0f) * 0.001f;
-        const float gRel = 1.0f - std::exp(-1.0f / (gRelSec * static_cast<float>(sampleRate)));
-        const int   holdSamples = static_cast<int>(0.035f * static_cast<float>(sampleRate));
+        const float gRel    = 1.0f - std::exp(-1.0f / (gRelSec * sr));
+        const int   holdSamples = static_cast<int>(0.040f * sr);
 
-        const float openThreshLin  = std::pow(10.0f, p.gateThreshold / 20.0f);
-        const float closeThreshLin = std::pow(10.0f, (p.gateThreshold - 4.0f) / 20.0f);
+        const float openThreshLin   = std::pow(10.0f, p.gateThreshold / 20.0f);
+        const float closeThreshLin  = std::pow(10.0f, (p.gateThreshold - 4.5f) / 20.0f);
         const float maxGateAttenLin = std::pow(10.0f, (-42.0f * gateNorm) / 20.0f);
 
         float maxDeessReductionDb = 0.0f;
         float maxGateReductionDb  = 0.0f;
 
-        // Coefficient update stride for dynamic de-esser bell (every 16 samples -> smooth + ultra cheap)
         const float focusHz = std::clamp(p.deesserFocus, 3500.0f, static_cast<float>(sampleRate * 0.42));
         float currentBellDb = 0.0f;
 
@@ -110,10 +115,7 @@ public:
 
             // 1. Gate detector (sidechain HPF @ 110Hz so mic stand rumble doesn't open gate)
             const float gSide = std::abs(gateHp[0].process(mono));
-            if (gSide > gateEnv)
-                gateEnv += (1.0f - std::exp(-1.0f / (0.002f * static_cast<float>(sampleRate)))) * (gSide - gateEnv);
-            else
-                gateEnv += (1.0f - std::exp(-1.0f / (0.045f * static_cast<float>(sampleRate)))) * (gSide - gateEnv);
+            gateEnv += ((gSide > gateEnv) ? gateDetAtk : gateDetRel) * (gSide - gateEnv);
 
             if (gateOpen)
             {
@@ -138,20 +140,12 @@ public:
                 }
             }
 
-            // Soft knee transition above closeThreshLin even before fully closing
             float targetGateGain = 1.0f;
-            if (gateNorm > 0.001f)
+            if (gateNorm > 0.001f && ! gateOpen)
             {
-                if (gateOpen)
-                {
-                    targetGateGain = 1.0f;
-                }
-                else
-                {
-                    const float ratio = std::clamp(gateEnv / std::max(1e-6f, openThreshLin), 0.0f, 1.0f);
-                    const float softKnee = std::pow(ratio, 2.2f);
-                    targetGateGain = maxGateAttenLin + (1.0f - maxGateAttenLin) * softKnee;
-                }
+                const float ratio = std::clamp(gateEnv / std::max(1e-6f, openThreshLin), 0.0f, 1.0f);
+                const float softKnee = std::pow(ratio, 2.4f);
+                targetGateGain = maxGateAttenLin + (1.0f - maxGateAttenLin) * softKnee;
             }
 
             const float gCoeff = (targetGateGain > gateGainSmooth) ? gAtk : gRel;
@@ -169,7 +163,7 @@ public:
                     maxGateReductionDb = gDb;
             }
 
-            // 2. Relative De-Esser detector
+            // 2. Relative Surgical De-Esser detector (keeps vocal air untouched between S's)
             const float sibSample  = std::abs(deessSideBp[0].process(gatedMono));
             const float bodySample = std::abs(deessSideLp[0].process(gatedMono));
 
@@ -177,33 +171,31 @@ public:
             bodyEnv += ((bodySample > bodyEnv) ? bodyAtk : bodyRel) * (bodySample - bodyEnv);
 
             float targetDeessGain = 1.0f;
-            if (deessNorm > 0.005f && sibEnv > 0.003f) // above ~ -50 dBFS noise floor
+            if (deessNorm > 0.005f && sibEnv > 0.0032f)
             {
-                // Ratio threshold gets tighter as deessNorm increases
-                const float allowedRatio = 0.55f - 0.37f * deessNorm; // 0.55 down to 0.18
-                const float refLevel = std::max(0.004f, bodyEnv * allowedRatio);
+                const float allowedRatio = 0.52f - 0.34f * deessNorm;
+                const float refLevel = std::max(0.0045f, bodyEnv * allowedRatio);
                 if (sibEnv > refLevel)
                 {
                     const float excessRatio = sibEnv / refLevel;
                     const float overDb = 20.0f * std::log10(excessRatio);
-                    const float reductionDb = std::min(15.0f * deessNorm, overDb * (0.45f + 0.55f * deessNorm));
+                    const float softExcess = std::max(0.0f, overDb - 0.5f);
+                    const float reductionDb = std::min(15.0f * deessNorm, softExcess * (0.48f + 0.52f * deessNorm));
                     targetDeessGain = std::pow(10.0f, -reductionDb / 20.0f);
                 }
             }
 
-            const float dAtk = 1.0f - std::exp(-1.0f / (0.0015f * static_cast<float>(sampleRate)));
-            const float dRel = 1.0f - std::exp(-1.0f / (0.045f  * static_cast<float>(sampleRate)));
             deessGainSmooth += ((targetDeessGain < deessGainSmooth) ? dAtk : dRel) * (targetDeessGain - deessGainSmooth);
 
-            const float reductionDbNow = 20.0f * std::log10(std::max(0.15f, deessGainSmooth)); // negative
+            const float reductionDbNow = 20.0f * std::log10(std::max(0.15f, deessGainSmooth));
             if (-reductionDbNow > maxDeessReductionDb)
                 maxDeessReductionDb = -reductionDbNow;
 
-            if ((i & 15) == 0 || std::abs(reductionDbNow - currentBellDb) > 0.4f)
+            if ((i & 15) == 0 || std::abs(reductionDbNow - currentBellDb) > 0.35f)
             {
                 currentBellDb = reductionDbNow;
                 for (int ch = 0; ch < numCh; ++ch)
-                    deessBell[ch].setBell(sampleRate, focusHz, 1.35, currentBellDb);
+                    deessBell[ch].setBell(sampleRate, focusHz, 1.85, currentBellDb);
             }
 
             yL = deessBell[0].process(yL);

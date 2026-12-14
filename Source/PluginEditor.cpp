@@ -4,10 +4,22 @@
 
 using namespace voxcraft::ui;
 
+namespace
+{
+juce::String formatPanValue(double v)
+{
+    if (std::abs(v) < 0.8)
+        return "C";
+    const int pct = static_cast<int>(std::round(std::abs(v)));
+    return (v < 0.0) ? (juce::String(pct) + "% L") : (juce::String(pct) + "% R");
+}
+}
+
 VoxCraftAudioProcessorEditor::VoxCraftAudioProcessorEditor(VoxCraftAudioProcessor& p)
     : AudioProcessorEditor(&p),
       audioProcessor(p),
       inKnob(p.getAPVTS(), voxcraft::params::ids::inputGain, "IN", palette::accentTune, " dB", true),
+      panKnob(p.getAPVTS(), voxcraft::params::ids::globalPan, "PAN", palette::accentSpace, "", true, formatPanValue),
       mixKnob(p.getAPVTS(), voxcraft::params::ids::globalMix, "MIX", palette::accentAI, "%"),
       outKnob(p.getAPVTS(), voxcraft::params::ids::outputGain, "OUT", palette::accentTune, " dB", true),
       buddyPanel(
@@ -23,6 +35,10 @@ VoxCraftAudioProcessorEditor::VoxCraftAudioProcessorEditor(VoxCraftAudioProcesso
               juce::String desc;
               audioProcessor.undoLastChange(desc);
               refreshHeaderState();
+          },
+          [this](const juce::String&)
+          {
+              refreshHeaderState();
           }),
       moduleRack(p),
       settingsOverlay(p.getAIClient(), [this] { refreshHeaderState(); })
@@ -30,12 +46,12 @@ VoxCraftAudioProcessorEditor::VoxCraftAudioProcessorEditor(VoxCraftAudioProcesso
     setLookAndFeel(&lookAndFeel);
 
     brandTitle.setText("VOXCRAFT AI", juce::dontSendNotification);
-    brandTitle.setFont(makeFont(16.5f, true));
+    brandTitle.setFont(makeFont(16.0f, true));
     brandTitle.setColour(juce::Label::textColourId, palette::textMain);
     addAndMakeVisible(brandTitle);
 
-    brandSub.setText("VOCAL SUITE", juce::dontSendNotification);
-    brandSub.setFont(makeFont(9.5f, true));
+    brandSub.setText("STUDIO SUITE 2.0", juce::dontSendNotification);
+    brandSub.setFont(makeFont(9.0f, true));
     brandSub.setColour(juce::Label::textColourId, palette::accentAI);
     addAndMakeVisible(brandSub);
 
@@ -43,11 +59,11 @@ VoxCraftAudioProcessorEditor::VoxCraftAudioProcessorEditor(VoxCraftAudioProcesso
     presetMenuBtn.onClick = [this] { showPresetMenu(); };
     addAndMakeVisible(presetMenuBtn);
 
-    savePresetBtn.setButtonText("Save");
+    savePresetBtn.setButtonText("Guardar");
     savePresetBtn.onClick = [this] { showSavePresetBar(true); };
     addAndMakeVisible(savePresetBtn);
 
-    saveNameEdit.setTextToShowWhenEmpty("Preset name...", palette::textDim);
+    saveNameEdit.setTextToShowWhenEmpty("Nome do preset...", palette::textDim);
     saveNameEdit.onReturnKey = [this]
     {
         if (audioProcessor.getPresetManager().saveUserPreset(saveNameEdit.getText(), audioProcessor.getAPVTS()))
@@ -58,7 +74,7 @@ VoxCraftAudioProcessorEditor::VoxCraftAudioProcessorEditor(VoxCraftAudioProcesso
     addChildComponent(saveNameEdit);
 
     saveConfirmBtn.setButtonText("OK");
-    saveConfirmBtn.setColour(juce::TextButton::buttonColourId, palette::accentAI.withAlpha(0.28f));
+    saveConfirmBtn.setColour(juce::TextButton::buttonColourId, palette::accentAI.withAlpha(0.32f));
     saveConfirmBtn.onClick = [this]
     {
         if (audioProcessor.getPresetManager().saveUserPreset(saveNameEdit.getText(), audioProcessor.getAPVTS()))
@@ -72,8 +88,24 @@ VoxCraftAudioProcessorEditor::VoxCraftAudioProcessorEditor(VoxCraftAudioProcesso
     saveCancelBtn.onClick = [this] { showSavePresetBar(false); };
     addChildComponent(saveCancelBtn);
 
+    bypassBtn.setButtonText("BYPASS");
+    bypassBtn.setClickingTogglesState(true);
+    bypassBtn.setTooltip(voxcraft::u8("Comparar rapidamente o \xc3\xa1udio original seco vs processado (sem cliques)"));
+    bypassBtn.setColour(juce::TextButton::buttonOnColourId, palette::danger.withAlpha(0.38f));
+    addAndMakeVisible(bypassBtn);
+    bypassAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
+        p.getAPVTS(), voxcraft::params::ids::masterBypass, bypassBtn);
+
+    autoGainBtn.setButtonText("AUTO-GAIN");
+    autoGainBtn.setClickingTogglesState(true);
+    autoGainBtn.setTooltip(voxcraft::u8("Controla automaticamente os ganhos de entrada (-18 dBFS) e nivela a sa\xc3\xad" "da"));
+    autoGainBtn.setColour(juce::TextButton::buttonOnColourId, palette::accentAI.withAlpha(0.30f));
+    addAndMakeVisible(autoGainBtn);
+    autoGainAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
+        p.getAPVTS(), voxcraft::params::ids::autoGain, autoGainBtn);
+
     abBtn.setButtonText("A");
-    abBtn.setTooltip("Switch between Slot A and Slot B");
+    abBtn.setTooltip("Alternar entre Slot A e Slot B");
     abBtn.onClick = [this]
     {
         audioProcessor.toggleAB();
@@ -82,7 +114,7 @@ VoxCraftAudioProcessorEditor::VoxCraftAudioProcessorEditor(VoxCraftAudioProcesso
     addAndMakeVisible(abBtn);
 
     copyAbBtn.setButtonText("A>B");
-    copyAbBtn.setTooltip("Copy current settings to the other A/B slot");
+    copyAbBtn.setTooltip("Copiar estado atual para o outro slot A/B");
     copyAbBtn.onClick = [this]
     {
         audioProcessor.copyActiveToOtherSlot();
@@ -107,7 +139,7 @@ VoxCraftAudioProcessorEditor::VoxCraftAudioProcessorEditor(VoxCraftAudioProcesso
     };
     addAndMakeVisible(redoBtn);
 
-    settingsBtn.setButtonText("AI Setup");
+    settingsBtn.setButtonText("Config IA");
     settingsBtn.onClick = [this]
     {
         settingsOverlay.loadFromClient();
@@ -117,6 +149,7 @@ VoxCraftAudioProcessorEditor::VoxCraftAudioProcessorEditor(VoxCraftAudioProcesso
     addAndMakeVisible(settingsBtn);
 
     addAndMakeVisible(inKnob);
+    addAndMakeVisible(panKnob);
     addAndMakeVisible(mixKnob);
     addAndMakeVisible(outKnob);
 
@@ -125,8 +158,8 @@ VoxCraftAudioProcessorEditor::VoxCraftAudioProcessorEditor(VoxCraftAudioProcesso
     addChildComponent(settingsOverlay);
 
     setResizable(true, true);
-    setResizeLimits(880, 580, 1680, 1080);
-    setSize(1080, 690);
+    setResizeLimits(960, 620, 1800, 1120);
+    setSize(1180, 740);
 
     refreshHeaderState();
     startTimerHz(24);
@@ -148,7 +181,14 @@ void VoxCraftAudioProcessorEditor::showSavePresetBar(bool show)
     saveCancelBtn.setVisible(show);
     if (show)
     {
-        saveNameEdit.clear();
+        juce::String prefill = audioProcessor.getCurrentPresetName();
+        if (prefill.startsWithIgnoreCase("AI: "))
+            prefill = prefill.substring(4).trim();
+        else if (! audioProcessor.isTemporaryAIPreset())
+            prefill.clear();
+
+        saveNameEdit.setText(prefill, juce::dontSendNotification);
+        saveNameEdit.selectAll();
         saveNameEdit.grabKeyboardFocus();
     }
     resized();
@@ -159,9 +199,17 @@ void VoxCraftAudioProcessorEditor::showPresetMenu()
     juce::PopupMenu menu;
     const auto allPresets = audioProcessor.getPresetManager().getAllPresets();
 
-    // Group by category preserving order
-    std::vector<juce::String> catOrder {
-        "My Presets", "Artist Vibes", "Hip-Hop & Trap", "R&B & Pop", "Rock & Acoustic", "Studio Strips", "Space & FX"
+    const std::vector<juce::String> catOrder {
+        "My Presets",
+        "Studio Strips",
+        "Artists - Male",
+        "Artists - Female",
+        "Background & Harmonies",
+        "Spatial & Single-Ear",
+        "Hip-Hop & Trap",
+        "R&B & Pop",
+        "Rock, Indie & Acoustic",
+        "Creative & Lo-Fi FX"
     };
 
     int itemId = 1;
@@ -175,7 +223,8 @@ void VoxCraftAudioProcessorEditor::showPresetMenu()
         {
             if (pr.category == cat)
             {
-                const bool isCurrent = (pr.name == audioProcessor.getCurrentPresetName());
+                const bool isCurrent = (! audioProcessor.isTemporaryAIPreset())
+                                    && (pr.name == audioProcessor.getCurrentPresetName());
                 sub.addItem(itemId, pr.name, true, isCurrent);
                 idMap[itemId] = pr;
                 ++itemId;
@@ -203,7 +252,51 @@ void VoxCraftAudioProcessorEditor::showPresetMenu()
 
 void VoxCraftAudioProcessorEditor::refreshHeaderState()
 {
-    presetMenuBtn.setButtonText(audioProcessor.getCurrentPresetName() + "  v");
+    const bool isTempAI = audioProcessor.isTemporaryAIPreset();
+    const juce::String name = audioProcessor.getCurrentPresetName();
+
+    if (isTempAI)
+    {
+        presetMenuBtn.setButtonText(voxcraft::u8("\xe2\x97\x8f ") + name + " *  v");
+        presetMenuBtn.setColour(juce::TextButton::buttonColourId, palette::amberWarn.withAlpha(0.22f));
+        presetMenuBtn.setColour(juce::TextButton::textColourOffId, palette::amberWarn.brighter(0.45f));
+
+        savePresetBtn.setButtonText("Guardar *");
+        savePresetBtn.setColour(juce::TextButton::buttonColourId, palette::accentAI.withAlpha(0.32f));
+        savePresetBtn.setColour(juce::TextButton::textColourOffId, palette::accentAI.brighter(0.4f));
+    }
+    else
+    {
+        presetMenuBtn.setButtonText(name + "  v");
+        presetMenuBtn.setColour(juce::TextButton::buttonColourId, palette::bgCard);
+        presetMenuBtn.setColour(juce::TextButton::textColourOffId, palette::textMain);
+
+        savePresetBtn.setButtonText("Guardar");
+        savePresetBtn.setColour(juce::TextButton::buttonColourId, palette::bgCard);
+        savePresetBtn.setColour(juce::TextButton::textColourOffId, palette::textMain);
+    }
+
+    const bool isBypassed = bypassBtn.getToggleState();
+    bypassBtn.setButtonText(isBypassed ? "BYPASSED" : "BYPASS");
+    bypassBtn.setColour(juce::TextButton::textColourOnId, palette::danger.brighter(0.45f));
+    bypassBtn.setColour(juce::TextButton::textColourOffId, palette::textMuted);
+
+    const bool autoG = autoGainBtn.getToggleState();
+    if (autoG)
+    {
+        const float agIn  = audioProcessor.getVocalChain().getAutoInGainDb();
+        const float agOut = audioProcessor.getVocalChain().getAutoOutGainDb();
+        juce::String agStr = "AUTO ";
+        agStr << (agIn >= 0 ? "+" : "") << juce::String(agIn, 1) << "/"
+              << (agOut >= 0 ? "+" : "") << juce::String(agOut, 1);
+        autoGainBtn.setButtonText(agStr);
+        autoGainBtn.setColour(juce::TextButton::textColourOnId, palette::accentAI.brighter(0.35f));
+    }
+    else
+    {
+        autoGainBtn.setButtonText("AUTO-GAIN OFF");
+        autoGainBtn.setColour(juce::TextButton::textColourOffId, palette::textDim);
+    }
 
     const bool isB = audioProcessor.isSlotBActive();
     abBtn.setButtonText(isB ? "B" : "A");
@@ -216,106 +309,208 @@ void VoxCraftAudioProcessorEditor::refreshHeaderState()
 
 void VoxCraftAudioProcessorEditor::timerCallback()
 {
-    const float rawIn  = audioProcessor.getVocalChain().getInputPeak();
-    const float rawOut = audioProcessor.getVocalChain().getOutputPeak();
-    inPeakDisplay  = std::max(rawIn,  inPeakDisplay  * 0.80f);
-    outPeakDisplay = std::max(rawOut, outPeakDisplay * 0.80f);
+    const auto& chain = audioProcessor.getVocalChain();
+    inPeakL  = std::max(chain.getInputPeakL(),  inPeakL  * 0.80f);
+    inPeakR  = std::max(chain.getInputPeakR(),  inPeakR  * 0.80f);
+    outPeakL = std::max(chain.getOutputPeakL(), outPeakL * 0.80f);
+    outPeakR = std::max(chain.getOutputPeakR(), outPeakR * 0.80f);
+
+    inPeakHoldL  = std::max(inPeakL,  inPeakHoldL  * 0.96f);
+    outPeakHoldR = std::max(outPeakR, outPeakHoldR * 0.96f);
+
+    const bool bp = bypassBtn.getToggleState();
+    const bool ag = autoGainBtn.getToggleState();
+    if (bp != lastBypassState || ag != lastAutoGainState)
+    {
+        lastBypassState = bp;
+        lastAutoGainState = ag;
+        refreshHeaderState();
+        repaint();
+    }
+    else if (ag)
+    {
+        const float agIn  = chain.getAutoInGainDb();
+        const float agOut = chain.getAutoOutGainDb();
+        juce::String agStr = "AUTO ";
+        agStr << (agIn >= 0 ? "+" : "") << juce::String(agIn, 1) << "/"
+              << (agOut >= 0 ? "+" : "") << juce::String(agOut, 1);
+        if (autoGainBtn.getButtonText() != agStr)
+            autoGainBtn.setButtonText(agStr);
+    }
+
     repaint(metersBounds);
 }
 
 void VoxCraftAudioProcessorEditor::paint(juce::Graphics& g)
 {
-    g.fillAll(palette::bgDark);
+    g.fillAll(palette::bgDeep);
 
-    // Header bar background
-    auto header = getLocalBounds().removeFromTop(68).toFloat();
-    g.setColour(palette::bgPanel);
+    // Subtle radial workspace wash matching active module accent
+    const auto accent = moduleRack.getActiveAccentColour();
+    juce::ColourGradient workspaceWash(accent.withAlpha(0.05f), static_cast<float>(getWidth()) * 0.65f, 80.0f,
+                                       palette::bgDeep, static_cast<float>(getWidth()) * 0.65f, static_cast<float>(getHeight()), false);
+    g.setGradientFill(workspaceWash);
+    g.fillRect(getLocalBounds());
+
+    // Header studio panel gradient
+    auto header = getLocalBounds().removeFromTop(78).toFloat();
+    juce::ColourGradient hdrGrad(palette::bgPanel.brighter(0.08f), 0.0f, 0.0f,
+                                 palette::bgDark, 0.0f, header.getBottom(), false);
+    g.setGradientFill(hdrGrad);
     g.fillRect(header);
-    g.setColour(palette::border);
-    g.drawHorizontalLine(67, 0.0f, static_cast<float>(getWidth()));
 
-    // Draw IN / OUT peak meters
+    g.setColour(accent.withAlpha(0.35f));
+    g.drawHorizontalLine(77, 0.0f, static_cast<float>(getWidth()));
+
+    // Custom vector VoxCraft AI neon wave emblem
+    if (! brandLogoBounds.isEmpty())
+    {
+        auto lb = brandLogoBounds.toFloat();
+        drawGlassCard(g, lb, 8.0f, palette::accentAI, true);
+        juce::Path wave;
+        const float cy = lb.getCentreY();
+        const float x0 = lb.getX() + 5.0f;
+        const float w  = lb.getWidth() - 10.0f;
+        wave.startNewSubPath(x0, cy);
+        wave.lineTo(x0 + w * 0.22f, cy - 5.0f);
+        wave.lineTo(x0 + w * 0.44f, cy + 7.0f);
+        wave.lineTo(x0 + w * 0.68f, cy - 8.0f);
+        wave.lineTo(x0 + w * 0.85f, cy + 4.0f);
+        wave.lineTo(x0 + w, cy);
+        g.setColour(palette::accentAI);
+        g.strokePath(wave, juce::PathStrokeType(2.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+
+    // Dual Stereo Peak Meters (IN L/R & OUT L/R with Clip LEDs)
     if (! metersBounds.isEmpty())
     {
         auto mb = metersBounds.toFloat();
-        auto leftM = mb.removeFromLeft(mb.getWidth() * 0.44f);
-        auto rightM = mb.removeFromRight(mb.getWidth() * 0.80f);
+        auto inArea  = mb.removeFromLeft(mb.getWidth() * 0.45f);
+        auto outArea = mb.removeFromRight(mb.getWidth() * 0.82f);
 
-        auto drawMeter = [&](juce::Rectangle<float> r, float peak, const char* lbl)
+        auto drawStereoPair = [&](juce::Rectangle<float> area, float pL, float pR, const char* lbl)
         {
             g.setColour(palette::textDim);
             g.setFont(makeFont(8.5f, true));
-            g.drawText(lbl, r.removeFromBottom(11.0f), juce::Justification::centred);
+            g.drawText(lbl, area.removeFromBottom(11.0f), juce::Justification::centred);
 
-            g.setColour(palette::bgInput);
-            g.fillRoundedRectangle(r, 3.0f);
-            const float db = 20.0f * std::log10(std::max(1e-4f, peak));
-            const float norm = std::clamp((db + 54.0f) / 54.0f, 0.0f, 1.0f);
-            if (norm > 0.01f)
+            auto clipBox = area.removeFromTop(5.0f);
+            const bool clipped = (std::max(pL, pR) > 0.94f);
+            g.setColour(clipped ? palette::danger : palette::bgInput);
+            g.fillRoundedRectangle(clipBox.reduced(1.0f, 0.5f), 2.0f);
+            area.removeFromTop(2.0f);
+
+            auto barL = area.removeFromLeft(area.getWidth() * 0.45f);
+            auto barR = area.removeFromRight(area.getWidth() * 0.82f);
+
+            for (auto pair : { std::pair(barL, pL), std::pair(barR, pR) })
             {
-                const float h = r.getHeight() * norm;
-                g.setColour(peak > 0.94f ? palette::danger : palette::accentAI);
-                g.fillRoundedRectangle(r.getX(), r.getBottom() - h, r.getWidth(), h, 3.0f);
+                const auto r = pair.first;
+                const float pk = pair.second;
+                g.setColour(palette::bgInput);
+                g.fillRoundedRectangle(r, 2.0f);
+
+                const float db = 20.0f * std::log10(std::max(1e-4f, pk));
+                const float norm = std::clamp((db + 54.0f) / 54.0f, 0.0f, 1.0f);
+                if (norm > 0.01f)
+                {
+                    const float h = r.getHeight() * norm;
+                    juce::ColourGradient mg(palette::accentAI, r.getX(), r.getBottom(),
+                                            palette::danger, r.getX(), r.getY(), false);
+                    mg.addColour(0.68, palette::accentTone);
+                    g.setGradientFill(mg);
+                    g.fillRoundedRectangle(r.getX(), r.getBottom() - h, r.getWidth(), h, 2.0f);
+                }
             }
         };
 
-        drawMeter(leftM,  inPeakDisplay,  "IN");
-        drawMeter(rightM, outPeakDisplay, "OUT");
+        drawStereoPair(inArea,  inPeakL,  inPeakR,  "IN");
+        drawStereoPair(outArea, outPeakL, outPeakR, "OUT");
+    }
+}
+
+void VoxCraftAudioProcessorEditor::paintOverChildren(juce::Graphics& g)
+{
+    if (bypassBtn.getToggleState())
+    {
+        auto rackArea = moduleRack.getBounds().toFloat();
+        g.setColour(palette::bgDeep.withAlpha(0.45f));
+        g.fillRoundedRectangle(rackArea, 10.0f);
+
+        auto pill = rackArea.withSizeKeepingCentre(300.0f, 36.0f);
+        g.setColour(palette::bgPanel.withAlpha(0.95f));
+        g.fillRoundedRectangle(pill, 18.0f);
+        g.setColour(palette::danger.withAlpha(0.85f));
+        g.drawRoundedRectangle(pill, 18.0f, 1.5f);
+        g.setColour(palette::danger.brighter(0.35f));
+        g.setFont(makeFont(12.5f, true));
+        g.drawText(voxcraft::u8("MASTER BYPASS ATIVO - \xc3\x81UDIO ORIGINAL"), pill, juce::Justification::centred);
     }
 }
 
 void VoxCraftAudioProcessorEditor::resized()
 {
     auto bounds = getLocalBounds();
-    auto header = bounds.removeFromTop(68).reduced(12, 6);
+    auto header = bounds.removeFromTop(78).reduced(10, 6);
 
-    // Brand left
-    auto brandArea = header.removeFromLeft(138);
-    brandTitle.setBounds(brandArea.removeFromTop(26));
+    // Left: Emblem + Brand Title
+    brandLogoBounds = header.removeFromLeft(36).withSizeKeepingCentre(32, 32);
+    header.removeFromLeft(8);
+    auto brandArea = header.removeFromLeft(118).withSizeKeepingCentre(118, 42);
+    brandTitle.setBounds(brandArea.removeFromTop(24));
     brandSub.setBounds(brandArea.removeFromTop(14));
+    header.removeFromLeft(8);
 
-    // Right: I/O meters + IN/MIX/OUT knobs + Settings
-    metersBounds = header.removeFromRight(36).reduced(2, 4);
+    // Right: Stereo Meters + 4 Global Knobs + Settings
+    metersBounds = header.removeFromRight(56).reduced(1, 3);
     header.removeFromRight(6);
 
-    outKnob.setBounds(header.removeFromRight(58));
-    mixKnob.setBounds(header.removeFromRight(58));
-    inKnob.setBounds(header.removeFromRight(58));
+    outKnob.setBounds(header.removeFromRight(55));
+    mixKnob.setBounds(header.removeFromRight(55));
+    panKnob.setBounds(header.removeFromRight(58));
+    inKnob.setBounds(header.removeFromRight(55));
+    header.removeFromRight(6);
+
+    settingsBtn.setBounds(header.removeFromRight(72).withSizeKeepingCentre(70, 28));
     header.removeFromRight(10);
 
-    settingsBtn.setBounds(header.removeFromRight(76).withSizeKeepingCentre(74, 28));
-    header.removeFromRight(8);
+    // Center 2-row studio transport/preset stack
+    auto centerCtrl = header;
+    auto topRow = centerCtrl.removeFromTop(30);
+    centerCtrl.removeFromTop(4);
+    auto botRow = centerCtrl.removeFromTop(28);
 
-    // Center: Presets + A/B + Undo/Redo
-    auto centerCtrl = header.withSizeKeepingCentre(header.getWidth(), 30);
     if (showingSaveBar)
     {
-        saveCancelBtn.setBounds(centerCtrl.removeFromRight(28));
-        centerCtrl.removeFromRight(4);
-        saveConfirmBtn.setBounds(centerCtrl.removeFromRight(40));
-        centerCtrl.removeFromRight(4);
-        saveNameEdit.setBounds(centerCtrl.removeFromLeft(std::min(220, centerCtrl.getWidth())));
+        saveCancelBtn.setBounds(topRow.removeFromRight(28));
+        topRow.removeFromRight(4);
+        saveConfirmBtn.setBounds(topRow.removeFromRight(42));
+        topRow.removeFromRight(4);
+        saveNameEdit.setBounds(topRow);
     }
     else
     {
-        const int presetW = std::clamp(centerCtrl.getWidth() - 250, 140, 260);
-        presetMenuBtn.setBounds(centerCtrl.removeFromLeft(presetW));
-        centerCtrl.removeFromLeft(6);
-        savePresetBtn.setBounds(centerCtrl.removeFromLeft(50));
-        centerCtrl.removeFromLeft(12);
-
-        abBtn.setBounds(centerCtrl.removeFromLeft(30));
-        centerCtrl.removeFromLeft(4);
-        copyAbBtn.setBounds(centerCtrl.removeFromLeft(40));
-        centerCtrl.removeFromLeft(10);
-        undoBtn.setBounds(centerCtrl.removeFromLeft(48));
-        centerCtrl.removeFromLeft(4);
-        redoBtn.setBounds(centerCtrl.removeFromLeft(48));
+        savePresetBtn.setBounds(topRow.removeFromRight(84));
+        topRow.removeFromRight(6);
+        presetMenuBtn.setBounds(topRow);
     }
 
-    // Body: Left Buddy Panel + Right 6-Module Rack
+    bypassBtn.setBounds(botRow.removeFromLeft(86));
+    botRow.removeFromLeft(6);
+    autoGainBtn.setBounds(botRow.removeFromLeft(138));
+    botRow.removeFromLeft(10);
+
+    redoBtn.setBounds(botRow.removeFromRight(50));
+    botRow.removeFromRight(4);
+    undoBtn.setBounds(botRow.removeFromRight(50));
+    botRow.removeFromRight(8);
+    copyAbBtn.setBounds(botRow.removeFromRight(42));
+    botRow.removeFromRight(4);
+    abBtn.setBounds(botRow.removeFromRight(32));
+
+    // Main Workspace: Left Buddy Panel + Right 6-Module Rack
     auto body = bounds.reduced(10);
-    const int buddyW = std::clamp(static_cast<int>(body.getWidth() * 0.295f), 275, 345);
+    const int buddyW = std::clamp(static_cast<int>(body.getWidth() * 0.285f), 285, 360);
     buddyPanel.setBounds(body.removeFromLeft(buddyW));
     body.removeFromLeft(10);
     moduleRack.setBounds(body);

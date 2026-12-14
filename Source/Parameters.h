@@ -7,6 +7,14 @@
 #include <string>
 #include <vector>
 
+namespace voxcraft
+{
+inline juce::String u8(const char* utf8Str)
+{
+    return (utf8Str != nullptr) ? juce::String::fromUTF8(utf8Str) : juce::String();
+}
+} // namespace voxcraft
+
 namespace voxcraft::params
 {
 
@@ -34,6 +42,9 @@ struct ParamSpec
 
 namespace ids
 {
+    inline constexpr const char* masterBypass    = "master_bypass";
+    inline constexpr const char* autoGain        = "auto_gain";
+    inline constexpr const char* globalPan       = "global_pan";
     inline constexpr const char* inputGain       = "input_gain";
     inline constexpr const char* outputGain      = "output_gain";
     inline constexpr const char* globalMix       = "global_mix";
@@ -164,10 +175,13 @@ inline const std::vector<const char*>& fxTypeChoices()
 inline const std::vector<ParamSpec>& getAllSpecs()
 {
     static const std::vector<ParamSpec> specs = {
-        // Global (3)
-        { ids::inputGain,  "Input Gain",  "Global", ParamKind::Float, -24.0f, 24.0f, 0.0f,   1.0f, "dB", {}, "Input trim in dB" },
-        { ids::outputGain, "Output Gain", "Global", ParamKind::Float, -24.0f, 24.0f, 0.0f,   1.0f, "dB", {}, "Output trim in dB" },
-        { ids::globalMix,  "Mix",         "Global", ParamKind::Float,   0.0f, 100.0f, 100.0f, 1.0f, "%",  {}, "Global dry/wet parallel mix %" },
+        // Global (6)
+        { ids::masterBypass, "Master Bypass", "Global", ParamKind::Bool,  0.0f,   1.0f,  0.0f,   1.0f, "",  {}, "Bypass entire vocal chain to latency-aligned dry vocal" },
+        { ids::autoGain,     "Auto Gain",     "Global", ParamKind::Bool,  0.0f,   1.0f,  1.0f,   1.0f, "",  {}, "Automatic active-vocal input trim (-18 dBFS) and output loudness matching" },
+        { ids::globalPan,    "Pan",           "Global", ParamKind::Float,-100.0f, 100.0f, 0.0f,   1.0f, "%", {}, "Stereo pan: -100%=Left Ear Only, 0%=Center, +100%=Right Ear Only" },
+        { ids::inputGain,    "Input Gain",    "Global", ParamKind::Float,-24.0f,  24.0f, 0.0f,   1.0f, "dB",{}, "Input trim in dB" },
+        { ids::outputGain,   "Output Gain",   "Global", ParamKind::Float,-24.0f,  24.0f, 0.0f,   1.0f, "dB",{}, "Output trim in dB" },
+        { ids::globalMix,    "Mix",           "Global", ParamKind::Float,  0.0f, 100.0f, 100.0f, 1.0f, "%", {}, "Global dry/wet parallel mix %" },
 
         // Tune (8)
         { ids::tuneOn,          "Tune Active",   "Tune", ParamKind::Bool,   0.0f, 1.0f, 1.0f,  1.0f, "",   {}, "Enable pitch correction" },
