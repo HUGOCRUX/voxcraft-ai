@@ -65,7 +65,7 @@ jobs:
         run: |
           mkdir -p tools
           curl -sL "${{ matrix.pluginval_url }}" -o tools/pluginval.zip
-          unzip -q tools/pluginval.zip -d tools
+          if [ "${{ runner.os }}" = "Windows" ]; then powershell.exe -NoProfile -Command "Expand-Archive -Force tools/pluginval.zip tools"; else unzip -q tools/pluginval.zip -d tools; fi
           if [ "${{ runner.os }}" = "Windows" ]; then
             ./tools/pluginval.exe --strictness-level 8 --validate "build/VoxCraftAI_artefacts/Release/VST3/VoxCraft AI.vst3"
           elif [ "${{ runner.os }}" = "macOS" ]; then
