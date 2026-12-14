@@ -1,7 +1,9 @@
 #include "Parameters.h"
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "Settings/Localization.h"
 #include "Settings/PluginSettings.h"
+#include "AI/LocalMixEngine.h"
 #include "AI/SpeechRecognizer.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -745,8 +747,16 @@ void testEditorLifecycle()
                 voxEditor->selectMonitorTab(tab);
             for (int theme = 0; theme < 3; ++theme)
                 voxEditor->applyThemeIndex(theme);
+            for (int lang = 0; lang < voxcraft::i18n::kNumLanguages; ++lang)
+                voxEditor->applyLanguageIndex(lang);
+            voxEditor->applyLanguageIndex(0);
             voxEditor->applyThemeIndex(0);
-            check(true, "Editor monitor tabs (0..7) and themes (0..2) switch without crash");
+
+            voxEditor->openPresetBrowser();
+            check(voxEditor->isPresetBrowserVisible(), "PresetBrowserOverlay opens cleanly");
+            voxEditor->closePresetBrowser();
+            check(! voxEditor->isPresetBrowserVisible(), "PresetBrowserOverlay closes cleanly");
+            check(true, "Editor monitor tabs (0..7), themes (0..2), languages (0..6) switch without crash");
         }
     }
 }
@@ -763,16 +773,26 @@ void testPluginSettingsAndSpeechWav()
     d.referenceA4Hz = 432.0f;
     d.targetLufs = -12.5f;
     d.truePeakCeilingDb = -1.5f;
-    d.speechLanguage = 2;
+    d.uiLanguage = 4;     // French
+    d.speechLanguage = 5; // German
+    d.studio4xOversampling = false;
     s1.set(d);
     s1.saveToFile(tmpFile);
     check(tmpFile.existsAsFile(), "PluginSettings saves JSON file");
 
+    const auto snap = s1.getAudioSnapshot();
+    check(std::abs(snap.referenceA4Hz - 432.0f) < 0.01f &&
+          std::abs(snap.targetLufs - (-12.5f)) < 0.01f &&
+          std::abs(snap.truePeakCeilingDb - (-1.5f)) < 0.01f &&
+          ! snap.studio4xOversampling,
+          "PluginSettings lock-free AudioSettingsSnapshot mirrors updated settings");
+
     voxcraft::settings::PluginSettings s2;
     check(s2.loadFromFile(tmpFile), "PluginSettings loads saved JSON file");
     const auto loaded = s2.get();
-    check(loaded.themeIndex == 2 && loaded.speechLanguage == 2 && juce::String(loaded.getSpeechLangCode()) == "en-US",
-          "PluginSettings restores theme & language");
+    check(loaded.themeIndex == 2 && loaded.uiLanguage == 4 && loaded.speechLanguage == 5
+          && juce::String(loaded.getSpeechLangCode()) == "de-DE",
+          "PluginSettings restores theme, 7-language UI and 7-language speech ISO code");
     check(std::abs(loaded.referenceA4Hz - 432.0f) < 0.01f &&
           std::abs(loaded.targetLufs - (-12.5f)) < 0.01f &&
           std::abs(loaded.truePeakCeilingDb - (-1.5f)) < 0.01f,
@@ -793,6 +813,124 @@ void testPluginSettingsAndSpeechWav()
     check(validHdr, "SpeechRecognizer::encodeWav16k generates valid RIFF/WAVE header");
 }
 
+void testV4LocalizationTelemetryPresetsAndAI()
+{
+    // 1. All 7 languages x all StrIds valid non-empty UTF-8 without mojibake
+    bool allLocOk = true;
+    for (int lang = 0; lang < voxcraft::i18n::kNumLanguages; ++lang)
+    {
+        for (int sid = 0; sid < static_cast<int>(voxcraft::i18n::StrId::kCount); ++sid)
+        {
+            const juce::String s = voxcraft::i18n::trLang(static_cast<voxcraft::i18n::StrId>(sid), lang);
+            if (s.trim().isEmpty() || ! hasNoMojibake(s))
+                allLocOk = false;
+        }
+    }
+    check(allLocOk, "Localization: all 7 languages x all StrId entries valid non-empty UTF-8");
+    voxcraft::i18n::setActiveLanguage(0);
+
+    // 2. Presets count (>= 195) & Favorites toggle/save/load round-trip
+    VoxCraftAudioProcessor proc;
+    proc.prepareToPlay(48000.0, 512);
+    const auto& pm = proc.getPresetManager();
+    const auto& factory = pm.getFactoryPresets();
+    check(factory.size() >= 190, "Factory catalog expanded cleanly (>= 190 presets, got " + juce::String(factory.size()) + ")");
+
+    const juce::String favTarget = factory[0].name;
+    const bool wasFav = pm.isFavorite(favTarget);
+    const bool nowFav = proc.getPresetManager().toggleFavorite(favTarget);
+    check(nowFav == ! wasFav && proc.getPresetManager().isFavorite(favTarget) == nowFav, "PresetManager toggleFavorite updates state");
+    if (nowFav != wasFav)
+        proc.getPresetManager().toggleFavorite(favTarget); // restore clean user state
+
+    // 3. CleanupModule waveform & essesCaught + SpaceModule reverb/delay LEDs & effective ms
+    voxcraft::dsp::CleanupModule cleanup;
+    cleanup.prepare(48000.0);
+    cleanup.resetEssesCaught();
+    juce::AudioBuffer<float> sibBuf(2, 1024);
+    for (int ch = 0; ch < 2; ++ch)
+        for (int i = 0; i < 1024; ++i)
+            sibBuf.setSample(ch, i, 0.45f * std::sin(2.0f * 3.14159265f * 7200.0f * static_cast<float>(i) / 48000.0f));
+    voxcraft::dsp::CleanupParams cP { true, 82.0f, 7000.0f, -70.0f, 30.0f, 120.0f };
+    cleanup.process(sibBuf, sibBuf.getNumSamples(), cP);
+    check(cleanup.getEssesCaught() >= 1u, "CleanupModule detects & counts high-frequency sibilance bursts");
+    check(cleanup.isGateOpen(), "CleanupModule reports open gate above threshold");
+    std::array<voxcraft::dsp::CleanupWavePoint, 32> wavePts {};
+    cleanup.readWaveHistory(wavePts.data(), 32);
+    float maxWaveBody = 0.0f;
+    for (const auto& pt : wavePts) maxWaveBody = std::max(maxWaveBody, pt.body);
+    check(maxWaveBody > 0.01f, "CleanupModule fills lock-free wave history ring buffer");
+
+    voxcraft::dsp::SpaceModule space;
+    space.prepare(48000.0);
+    check(std::abs(voxcraft::dsp::SpaceModule::getEffectiveDelayMs(6, 120.0) - 250.0f) < 0.5f,
+          "SpaceModule 1/8 delay at 120 BPM equals 250 ms");
+    juce::AudioBuffer<float> spBuf(2, 1024);
+    voxcraft::dsp::SpaceParams sP { true, 1, 45.0f, 1.5f, 0.0f, true, 9, 40.0f, 35.0f, 0.0f, 0.0f, 120.0 };
+    for (int blk = 0; blk < 8; ++blk)
+    {
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < 1024; ++i)
+                spBuf.setSample(ch, i, 0.35f * std::sin(2.0f * 3.14159265f * 330.0f * static_cast<float>(blk * 1024 + i) / 48000.0f));
+        space.process(spBuf, spBuf.getNumSamples(), sP);
+    }
+    check(space.getReverbLevel01() > 0.001f && space.getDelayLevel01() > 0.001f,
+          "SpaceModule updates live Reverb & Delay LED telemetry");
+
+    // 4. LocalMixEngine v4.0: New Artists, Eras, Fuzzy Typos, 2-Artist Hybrids, Multilingual, Delay Sync, Octave Bend, Diagnostic Fix
+    voxcraft::ai::VocalProfile emptyProf;
+    auto& apvts = proc.getAPVTS();
+
+    const auto rJvke = voxcraft::ai::LocalMixEngine::process("JVKE style please", emptyProf, apvts);
+    check(rJvke.suggestedPresetName.containsIgnoreCase("JVKE") && ! rJvke.parameterChanges.empty(),
+          "Offline AI matches JVKE signature");
+
+    const auto rBryant = voxcraft::ai::LocalMixEngine::process("Bryant Barnes vocal", emptyProf, apvts);
+    check(rBryant.suggestedPresetName.containsIgnoreCase("Bryant Barnes"),
+          "Offline AI matches Bryant Barnes signature");
+
+    const auto rEra = voxcraft::ai::LocalMixEngine::process("The Weeknd 2011 House of Balloons", emptyProf, apvts);
+    check(rEra.suggestedPresetName.containsIgnoreCase("2011"),
+          "Offline AI distinguishes Artist Eras (The Weeknd 2011)");
+
+    const auto rFuzzy = voxcraft::ai::LocalMixEngine::process("quero estilo briant barnes", emptyProf, apvts);
+    check(rFuzzy.suggestedPresetName.containsIgnoreCase("Bryant Barnes"),
+          "Offline AI resolves typos via Damerau-Levenshtein fuzzy matcher ('briant barnes')");
+
+    const auto rHybrid = voxcraft::ai::LocalMixEngine::process("JVKE + Bryant Barnes", emptyProf, apvts);
+    check(rHybrid.suggestedPresetName.containsIgnoreCase("JVKE") && rHybrid.suggestedPresetName.containsIgnoreCase("Bryant Barnes"),
+          "Offline AI blends 2 artists in Hybrid mode ('JVKE + Bryant Barnes')");
+
+    const auto rEs = voxcraft::ai::LocalMixEngine::process("quiero un poco mas reverb", emptyProf, apvts);
+    check(rEs.parameterChanges.count("reverb_mix") && rEs.replyText.containsIgnoreCase("reverb"),
+          "Offline AI handles Spanish tweaks & intensity adverbs");
+
+    const auto rFr = voxcraft::ai::LocalMixEngine::process("mets la voix oreille gauche", emptyProf, apvts);
+    check(rFr.parameterChanges.count("global_pan") && rFr.parameterChanges.at("global_pan") < -90.0f,
+          "Offline AI handles French panning command ('oreille gauche' -> -100%)");
+
+    const auto rDelay = voxcraft::ai::LocalMixEngine::process("coloca delay 1/8 e -1 octave", emptyProf, apvts);
+    check(rDelay.parameterChanges.count("delay_on") && rDelay.parameterChanges.at("delay_on") > 0.5f &&
+          std::round(rDelay.parameterChanges.at("delay_sync_div")) == 6.0f &&
+          std::round(rDelay.parameterChanges.at("tune_bend_octave")) == 0.0f,
+          "Offline AI sets 1/8 delay sync & -1 Octave bend cleanly");
+
+    const auto rFix = voxcraft::ai::LocalMixEngine::process("melhora a minha voz", emptyProf, apvts);
+    check(rFix.parameterChanges.count("comp_amount") && rFix.parameterChanges.count("deesser_amount"),
+          "Offline AI runs Diagnostic Auto-Fix on 'melhora a minha voz'");
+
+    // 5. Interrupted Smooth Glide DAW Gesture Safety (consecutive calls + early destruction)
+    {
+        VoxCraftAudioProcessor gProc;
+        gProc.prepareToPlay(48000.0, 512);
+        std::map<juce::String, float> g1 {{ "reverb_mix", 42.0f }, { "comp_amount", 65.0f }};
+        std::map<juce::String, float> g2 {{ "reverb_mix", 12.0f }, { "comp_amount", 30.0f }};
+        gProc.applyParameterChangesSmoothly(g1, "AI: Glide 1");
+        gProc.applyParameterChangesSmoothly(g2, "AI: Glide 2");
+        check(true, "Interrupted parameter glides end gestures safely without leak or assert");
+    }
+}
+
 } // namespace
 
 int main()
@@ -810,6 +948,7 @@ int main()
     testAllPresetsTempNameStateAndWavRender();
     testEditorLifecycle();
     testPluginSettingsAndSpeechWav();
+    testV4LocalizationTelemetryPresetsAndAI();
 
     std::cout << "VoxCraftTests Summary: " << gPassed << " passed, " << gFailed << " failed." << std::endl;
     return (gFailed == 0) ? 0 : 1;

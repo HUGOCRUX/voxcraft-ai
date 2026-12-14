@@ -87,10 +87,12 @@ public:
     void resetAutoGainCalibration();
 
     double getLastHostBpm() const noexcept { return lastHostBpm.load(std::memory_order_relaxed); }
+    float getCurrentLatencyMs() const noexcept;
 
 private:
     void timerCallback() override;
     void handleAsyncUpdate() override;
+    void finishActiveGlidesAndStop() noexcept;
     voxcraft::dsp::ChainParams readChainParams() const noexcept;
     void scheduleLatencyUpdateIfNeeded(int newLatencySamples) noexcept;
     void setBoolParamImmediate(const char* id, bool val);

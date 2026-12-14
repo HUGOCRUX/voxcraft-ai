@@ -11,7 +11,8 @@ namespace voxcraft::ui
 {
 
 // Interactive 1-Octave (C..B) Piano Keyboard synced to Tune Key, Scale, and Custom Note Mask
-class PianoScaleComponent : public juce::Component
+class PianoScaleComponent : public juce::Component,
+                            public juce::SettableTooltipClient
 {
 public:
     explicit PianoScaleComponent(juce::AudioProcessorValueTreeState& state)

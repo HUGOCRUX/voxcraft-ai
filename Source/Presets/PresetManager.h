@@ -4,6 +4,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_core/juce_core.h>
 #include <map>
+#include <set>
 #include <vector>
 
 namespace voxcraft::presets
@@ -41,6 +42,13 @@ public:
     bool deleteUserPreset(const juce::String& name);
     static juce::File getUserPresetsDirectory();
 
+    // Favorites persistence
+    bool isFavorite(const juce::String& presetName) const;
+    bool toggleFavorite(const juce::String& presetName);
+    std::set<juce::String> getFavoriteNames() const;
+    bool loadFavoritesFromFile(const juce::File& file);
+    bool saveFavoritesToFile(const juce::File& file) const;
+
     // Undo / Redo stack
     void pushUndo(const juce::String& description,
                   const std::map<juce::String, float>& beforeState,
@@ -55,11 +63,13 @@ public:
 
 private:
     void buildFactoryPresets();
+    static juce::File getFavoritesFile();
     static Preset makePreset(const juce::String& name,
                              const juce::String& category,
                              std::initializer_list<std::pair<const char*, float>> overrides);
 
     std::vector<Preset> factoryPresets;
+    std::set<juce::String> favoriteNames;
     std::vector<UndoEntry> undoStack;
     std::vector<UndoEntry> redoStack;
     static constexpr size_t kMaxUndoDepth = 40;

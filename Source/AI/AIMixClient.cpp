@@ -78,6 +78,20 @@ AIConfig AIMixClient::getConfig() const
     return config;
 }
 
+void AIMixClient::clearHistory()
+{
+    std::lock_guard<std::mutex> lock(historyMutex);
+    recentHistory.clear();
+}
+
+void AIMixClient::recordHistoryTurn(const juce::String& prompt, const juce::String& reply)
+{
+    std::lock_guard<std::mutex> lock(historyMutex);
+    recentHistory.push_back({ prompt.trim(), reply.trim() });
+    while (recentHistory.size() > 4)
+        recentHistory.erase(recentHistory.begin());
+}
+
 void AIMixClient::requestMixAsync(const juce::String& userPrompt,
                                   const VocalProfile& profile,
                                   const juce::AudioProcessorValueTreeState& apvts,
@@ -92,15 +106,24 @@ void AIMixClient::requestMixAsync(const juce::String& userPrompt,
     const AIConfig cfgSnapshot = getConfig();
     const AIProvider effProvider = cfgSnapshot.resolveEffectiveProvider();
 
+    std::vector<ConversationTurn> histSnap;
+    {
+        std::lock_guard<std::mutex> hLock(historyMutex);
+        histSnap = recentHistory;
+    }
+
     // Snapshot prompts on caller thread before spinning off background thread
     const juce::String sysPrompt = MixPromptBuilder::buildSystemPrompt();
-    const juce::String usrPrompt = MixPromptBuilder::buildUserPrompt(userPrompt, profile, apvts);
+    const juce::String usrPrompt = MixPromptBuilder::buildUserPrompt(userPrompt, profile, apvts, histSnap);
 
     // Precompute smart offline result as instant baseline / fallback
     AIMixResult offlineResult = LocalMixEngine::process(userPrompt, profile, apvts);
 
     if (effProvider == AIProvider::OfflineOnly)
     {
+        if (offlineResult.success)
+            recordHistoryTurn(userPrompt, offlineResult.replyText);
+
         if (onComplete)
             juce::MessageManager::callAsync([cb = std::move(onComplete), r = std::move(offlineResult)]() mutable
             {
@@ -128,6 +151,9 @@ void AIMixClient::requestMixAsync(const juce::String& userPrompt,
             result = std::move(offlineFallback);
             result.replyText << " (Fallback offline: " << cloudErr << ")";
         }
+
+        if (result.success)
+            recordHistoryTurn(userPrompt, result.replyText);
 
         busy.store(false, std::memory_order_relaxed);
 

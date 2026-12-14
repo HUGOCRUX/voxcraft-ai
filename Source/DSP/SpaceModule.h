@@ -115,7 +115,11 @@ public:
 
         duckEnv = 0.0f;
         duckGainSmooth = 1.0f;
+        revLevelSmooth = 0.0f;
+        delLevelSmooth = 0.0f;
         duckGrDbAtomic.store(0.0f, std::memory_order_relaxed);
+        reverbLevelAtomic.store(0.0f, std::memory_order_relaxed);
+        delayLevelAtomic.store(0.0f, std::memory_order_relaxed);
     }
 
     void process(juce::AudioBuffer<float>& buffer, int numSamples, const SpaceParams& p)
@@ -126,6 +130,8 @@ public:
         if (! p.active)
         {
             duckGrDbAtomic.store(0.0f, std::memory_order_relaxed);
+            reverbLevelAtomic.store(0.0f, std::memory_order_relaxed);
+            delayLevelAtomic.store(0.0f, std::memory_order_relaxed);
             return;
         }
 
@@ -407,15 +413,41 @@ public:
             const float wetGainDel = delMixNorm * duckGainSmooth;
             const float dryGain    = 1.0f - 0.16f * revMixNorm;
 
-            ch0[i] = dryL * dryGain + revOutL * wetGainRev + delOutL * wetGainDel;
+            const float wRevL = revOutL * wetGainRev;
+            const float wRevR = revOutR * wetGainRev;
+            const float wDelL = delOutL * wetGainDel;
+            const float wDelR = delOutR * wetGainDel;
+
+            const float revInst = std::max(std::abs(wRevL), std::abs(wRevR));
+            const float delInst = std::max(std::abs(wDelL), std::abs(wDelR));
+            revLevelSmooth = std::max(revInst, revLevelSmooth * 0.9994f);
+            delLevelSmooth = std::max(delInst, delLevelSmooth * 0.9994f);
+
+            ch0[i] = dryL * dryGain + wRevL + wDelL;
             if (ch1)
-                ch1[i] = dryR * dryGain + revOutR * wetGainRev + delOutR * wetGainDel;
+                ch1[i] = dryR * dryGain + wRevR + wDelR;
         }
 
         duckGrDbAtomic.store(maxDuckDb, std::memory_order_relaxed);
+        reverbLevelAtomic.store(std::clamp(revLevelSmooth * 2.4f, 0.0f, 1.0f), std::memory_order_relaxed);
+        delayLevelAtomic.store(std::clamp(delLevelSmooth * 2.4f, 0.0f, 1.0f), std::memory_order_relaxed);
     }
 
-    float getDuckGrDb() const noexcept { return duckGrDbAtomic.load(std::memory_order_relaxed); }
+    float getDuckGrDb() const noexcept     { return duckGrDbAtomic.load(std::memory_order_relaxed); }
+    float getReverbLevel01() const noexcept{ return reverbLevelAtomic.load(std::memory_order_relaxed); }
+    float getDelayLevel01() const noexcept { return delayLevelAtomic.load(std::memory_order_relaxed); }
+
+    static float getEffectiveDelayMs(int syncDiv, double hostBpm) noexcept
+    {
+        const double bpm = std::clamp(hostBpm, 40.0, 240.0);
+        const double quarterMs = 60000.0 / bpm;
+        static constexpr std::array<double, 12> divBeats {
+            4.0, 2.0, 3.0, 1.0, 1.5, 2.0 / 3.0, 0.5, 0.75, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.0
+        };
+        if (syncDiv == 11)
+            return 95.0f;
+        return static_cast<float>(quarterMs * divBeats[static_cast<size_t>(std::clamp(syncDiv, 0, 11))]);
+    }
 
 private:
     static inline float processAllpass(std::vector<float>& buf, int& idx, float x, float g) noexcept
@@ -521,7 +553,11 @@ private:
 
     float duckEnv = 0.0f;
     float duckGainSmooth = 1.0f;
-    std::atomic<float> duckGrDbAtomic { 0.0f };
+    float revLevelSmooth = 0.0f;
+    float delLevelSmooth = 0.0f;
+    std::atomic<float> duckGrDbAtomic    { 0.0f };
+    std::atomic<float> reverbLevelAtomic { 0.0f };
+    std::atomic<float> delayLevelAtomic  { 0.0f };
 };
 
 } // namespace voxcraft::dsp

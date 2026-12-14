@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(VoxCraftAI VERSION 3.0.0 LANGUAGES C CXX)
+project(VoxCraftAI VERSION 4.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -63,6 +63,7 @@ set(VOXCRAFT_CORE_SOURCES
     Source/PluginEditor.cpp
     Source/PluginEditor.h
     Source/Parameters.h
+    Source/Settings/Localization.h
     Source/Settings/PluginSettings.h
     Source/DSP/PitchDetector.h
     Source/DSP/TuneModule.h
@@ -89,6 +90,7 @@ set(VOXCRAFT_CORE_SOURCES
     Source/UI/VoiceAnalyzerView.h
     Source/UI/BuddyPanelComponent.h
     Source/UI/ModulePanels.h
+    Source/UI/PresetBrowserOverlay.h
     Source/UI/SettingsOverlay.h
 )
 

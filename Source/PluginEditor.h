@@ -2,16 +2,18 @@
 
 #include "PluginProcessor.h"
 #include "AI/SpeechRecognizer.h"
+#include "Settings/Localization.h"
 #include "UI/VoxCraftLookAndFeel.h"
 #include "UI/MascotCapsuleComponent.h"
 #include "UI/ModulePanels.h"
+#include "UI/PresetBrowserOverlay.h"
 #include "UI/SettingsOverlay.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <memory>
 #include <vector>
 
-// Custom circular hardware TALK dictation button with vector mic glyph & pulsing soundwave animation
+// Custom 3D domed hardware TALK dictation button with vector mic glyph & pulsing soundwave aura
 class TalkHardwareButton : public juce::Component
 {
 public:
@@ -52,24 +54,30 @@ public:
         {
             const float pulse = r + 3.0f + 5.0f * std::sin(animPhase * 2.2f) + level * 8.0f;
             const auto pulseCol = listening ? th.talkBg : th.accentSpace;
-            g.setColour(pulseCol.withAlpha(0.32f));
+            g.setColour(pulseCol.withAlpha(0.28f));
             g.fillEllipse(cx - pulse, cy - pulse, pulse * 2.0f, pulse * 2.0f);
+            g.setColour(pulseCol.withAlpha(0.55f));
+            g.drawEllipse(cx - pulse * 1.15f, cy - pulse * 1.15f, pulse * 2.30f, pulse * 2.30f, 1.3f);
         }
 
-        // Recessed chrome ring
+        // Soft cast drop shadow
+        g.setColour(juce::Colours::black.withAlpha(0.38f));
+        g.fillEllipse(cx - r - 1.0f, cy - r + 2.5f, (r + 1.0f) * 2.0f, (r + 1.0f) * 2.0f);
+
+        // Recessed chrome collar ring
         g.setColour(th.bezelDark.darker(0.35f));
         g.fillEllipse(cx - r - 2.5f, cy - r - 2.5f, (r + 2.5f) * 2.0f, (r + 2.5f) * 2.0f);
 
         const auto baseCol = transcribing ? th.accentSpace
-                                          : (listening ? th.talkBg.brighter(0.20f)
-                                                       : (hovered ? th.talkBg.brighter(0.10f) : th.talkBg));
-        juce::ColourGradient btnG(baseCol.brighter(0.28f), cx - r * 0.4f, cy - r,
-                                  baseCol.darker(0.35f), cx + r * 0.4f, cy + r, false);
+                                          : (listening ? th.talkBg.brighter(0.22f)
+                                                       : (hovered ? th.talkBg.brighter(0.11f) : th.talkBg));
+        juce::ColourGradient btnG(baseCol.brighter(0.30f), cx - r * 0.4f, cy - r,
+                                  baseCol.darker(0.36f), cx + r * 0.4f, cy + r, false);
         g.setGradientFill(btnG);
         g.fillEllipse(cx - r, cy - r, diam, diam);
 
-        g.setColour(juce::Colours::white.withAlpha(0.32f));
-        g.drawEllipse(cx - r + 1.5f, cy - r + 1.5f, diam - 3.0f, diam - 3.0f, 1.4f);
+        g.setColour(juce::Colours::white.withAlpha(0.36f));
+        g.drawEllipse(cx - r + 1.5f, cy - r + 1.5f, diam - 3.0f, diam - 3.0f, 1.5f);
 
         // Vector Microphone Glyph
         const float mw = r * 0.44f;
@@ -84,9 +92,12 @@ public:
         g.drawLine(cx - mw * 0.55f, cy + mh * 0.65f, cx + mw * 0.55f, cy + mh * 0.65f, 2.2f);
 
         g.setColour(listening ? th.talkBg : th.hwTextMain);
-        g.setFont(voxcraft::ui::makeFont(10.5f, true));
-        const juce::String txt = listening ? "OUVINDO..." : (transcribing ? "IA..." : "TALK");
-        g.drawText(txt, lblArea, juce::Justification::centred);
+        g.setFont(voxcraft::ui::makeFont(10.2f, true));
+        const juce::String txt = listening
+            ? voxcraft::i18n::tr(voxcraft::i18n::StrId::talkListening)
+            : (transcribing ? voxcraft::i18n::tr(voxcraft::i18n::StrId::talkThinking)
+                            : voxcraft::i18n::tr(voxcraft::i18n::StrId::talkBtn));
+        g.drawText(txt, lblArea, juce::Justification::centred, true);
     }
 
 private:
@@ -108,28 +119,37 @@ public:
     void paint(juce::Graphics&) override;
     void paintOverChildren(juce::Graphics&) override;
     void resized() override;
+    void mouseDown(const juce::MouseEvent&) override;
 
     void selectMonitorTab(int idx) { monitorStage.selectTab(idx); }
     void applyThemeIndex(int idx);
+    void applyLanguageIndex(int langIdx);
+    void openPresetBrowser() { presetBrowser.openBrowser(); }
+    void closePresetBrowser() { presetBrowser.closeBrowser(); }
+    bool isPresetBrowserVisible() const noexcept { return presetBrowser.isVisible(); }
 
 private:
     void timerCallback() override;
-    void showPresetMenu();
+    void updateTimerRate();
+    void syncTooltipsFromSettings();
     void stepFactoryPreset(int delta);
     void showSavePresetBar(bool show);
     void refreshHeaderState();
+    void refreshLocalizedStrings();
     void handleTalkClicked();
     void applyWindowSizeFromSettings();
+    static void enableModuleIfOff(juce::AudioProcessorValueTreeState& apvts, const char* paramId);
 
     VoxCraftAudioProcessor& audioProcessor;
     voxcraft::ui::VoxCraftLookAndFeel lookAndFeel;
+    std::unique_ptr<juce::TooltipWindow> tooltipWindow;
     voxcraft::ai::SpeechRecognizer talkRecognizer;
 
     // Header bar controls
-    juce::TextButton guideBtn, prevPresetBtn, presetMenuBtn, nextPresetBtn, savePresetBtn;
+    juce::TextButton guideBtn, prevPresetBtn, presetMenuBtn, favPresetBtn, nextPresetBtn, savePresetBtn;
     juce::TextButton engineModeBtn, analyzeVoiceBtn, autoGainBtn;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> autoGainAtt;
-    juce::TextButton undoBtn, redoBtn, abBtn, settingsBtn;
+    juce::TextButton undoBtn, redoBtn, abBtn, copyAbBtn, settingsBtn;
 
     // Inline save-preset bar
     juce::TextEditor saveNameEdit;
@@ -139,21 +159,23 @@ private:
     // Quick Help Guide modal toggle
     bool showingGuideModal = false;
 
-    // Header mini I/O/Pan/Mix knobs + stereo LED meters
+    // Header mini I/O/Pan/Mix knobs + stereo LED meters (clickable clip clear)
     voxcraft::ui::LabeledKnob inKnob, panKnob, mixKnob, outKnob;
     float inPeakL = 0.0f, inPeakR = 0.0f;
     float outPeakL = 0.0f, outPeakR = 0.0f;
+    bool inClipped = false, outClipped = false;
 
-    // Center Hero Stage (Monitor + Animated Mascot Capsule)
+    // Center Hero Stage (Monitor + 3D Animated Mascot Capsule)
     voxcraft::ui::MonitorStageComponent monitorStage;
     voxcraft::ui::MascotCapsuleComponent mascotCapsule;
 
-    // Bottom Tactile Macro Console (TALK + 5 Big Fluted Knobs + BYPASS)
+    // Bottom Tactile Macro Console (TALK + 5 Big 3D Fluted Knobs + BYPASS)
     TalkHardwareButton talkButton;
     voxcraft::ui::LabeledKnob macroTune, macroClarity, macroComp, macroReverb, macroDelay;
     juce::TextButton bypassBtn;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> bypassAtt;
 
+    voxcraft::ui::PresetBrowserOverlay presetBrowser;
     voxcraft::ui::SettingsOverlay settingsOverlay;
 
     juce::Rectangle<int> monitorBezelBounds;
@@ -164,10 +186,10 @@ private:
     bool lastAutoGainState = false;
     int  lastEngineMode = 1;
     int  lastAgStateInt = 0;
+    int  currentTimerHz = 60;
     voxcraft::ai::ScanState lastVoiceScanState = voxcraft::ai::ScanState::Idle;
     float animPhase = 0.0f;
     float presetSplashTimer = 0.0f;
-    int   timerTick = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(VoxCraftAudioProcessorEditor)
 };

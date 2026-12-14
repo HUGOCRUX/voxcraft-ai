@@ -10,6 +10,7 @@ VoxCraftAudioProcessor::VoxCraftAudioProcessor()
       apvts(*this, nullptr, "VOXCRAFT_PARAMS", voxcraft::params::createParameterLayout())
 {
     const auto cfg = pluginSettings.get();
+    voxcraft::i18n::setActiveLanguage(cfg.uiLanguage);
     if (auto* modeParam = apvts.getParameter(pid::tuneMode))
         modeParam->setValueNotifyingHost(modeParam->convertTo0to1(static_cast<float>(cfg.defaultEngineMode)));
 
@@ -20,7 +21,7 @@ VoxCraftAudioProcessor::VoxCraftAudioProcessor()
 VoxCraftAudioProcessor::~VoxCraftAudioProcessor()
 {
     cancelPendingUpdate();
-    stopTimer();
+    finishActiveGlidesAndStop();
     aiClient.cancelPending();
 }
 
@@ -66,7 +67,7 @@ voxcraft::dsp::ChainParams VoxCraftAudioProcessor::readChainParams() const noexc
     auto getB = [&](const char* id) -> bool { return getF(id) >= 0.5f; };
     auto getI = [&](const char* id) -> int  { return static_cast<int>(std::round(getF(id))); };
 
-    const auto cfg = pluginSettings.get();
+    const auto cfg = pluginSettings.getAudioSnapshot();
 
     voxcraft::dsp::ChainParams p;
     p.masterBypass        = getB(pid::masterBypass);
@@ -146,6 +147,13 @@ voxcraft::dsp::ChainParams VoxCraftAudioProcessor::readChainParams() const noexc
     return p;
 }
 
+float VoxCraftAudioProcessor::getCurrentLatencyMs() const noexcept
+{
+    const double sr = std::max(8000.0, getSampleRate());
+    const int samples = std::max(0, getLatencySamples());
+    return static_cast<float>((static_cast<double>(samples) / sr) * 1000.0);
+}
+
 void VoxCraftAudioProcessor::scheduleLatencyUpdateIfNeeded(int newLatencySamples) noexcept
 {
     if (newLatencySamples != lastLatencySamples.load(std::memory_order_relaxed))
@@ -163,6 +171,21 @@ void VoxCraftAudioProcessor::handleAsyncUpdate()
         lastLatencySamples.store(lat, std::memory_order_relaxed);
         setLatencySamples(lat);
     }
+}
+
+void VoxCraftAudioProcessor::finishActiveGlidesAndStop() noexcept
+{
+    stopTimer();
+    if (glideStep >= 1 && glideStep < kGlideTotalSteps)
+    {
+        for (const auto& item : activeGlides)
+        {
+            if (auto* p = apvts.getParameter(item.paramId))
+                p->endChangeGesture();
+        }
+    }
+    activeGlides.clear();
+    glideStep = 0;
 }
 
 void VoxCraftAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages)
@@ -191,16 +214,16 @@ void VoxCraftAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
 void VoxCraftAudioProcessor::applyPluginSettings(const voxcraft::settings::PluginSettingsData& newSettings)
 {
     pluginSettings.save(newSettings);
+    voxcraft::i18n::setActiveLanguage(pluginSettings.get().uiLanguage);
 }
 
 void VoxCraftAudioProcessor::applyParameterChangesSmoothly(const std::map<juce::String, float>& changes,
                                                            const juce::String& undoDesc)
 {
-    stopTimer();
+    finishActiveGlidesAndStop();
     const auto beforeState = voxcraft::presets::PresetManager::captureState(apvts);
     auto afterState = beforeState;
 
-    activeGlides.clear();
     for (const auto& kv : changes)
     {
         const auto* spec = voxcraft::params::findSpec(kv.first);
@@ -257,22 +280,29 @@ void VoxCraftAudioProcessor::timerCallback()
     if (glideStep >= kGlideTotalSteps)
     {
         activeGlides.clear();
+        glideStep = 0;
         stopTimer();
     }
 }
 
 void VoxCraftAudioProcessor::applyPreset(const voxcraft::presets::Preset& preset, bool recordUndo)
 {
-    stopTimer();
-    activeGlides.clear();
+    finishActiveGlidesAndStop();
 
     const auto before = voxcraft::presets::PresetManager::captureState(apvts);
+    const bool keepAutoGain = pluginSettings.get().autoLevelPresetSwitch;
 
-    // Preserve user's workflow Engine Mode (Live vs Studio HQ), Master Bypass, and Post-Recording Auto-Gain toggle!
+    // Preserve user's workflow Engine Mode (Live vs Studio HQ), Master Bypass, and (optionally) Auto-Gain!
     auto valuesToApply = preset.values;
     if (before.count(pid::tuneMode))     valuesToApply[pid::tuneMode]     = before.at(pid::tuneMode);
     if (before.count(pid::masterBypass)) valuesToApply[pid::masterBypass] = before.at(pid::masterBypass);
-    if (before.count(pid::autoGain))     valuesToApply[pid::autoGain]     = before.at(pid::autoGain);
+    if (keepAutoGain && before.count(pid::autoGain))
+        valuesToApply[pid::autoGain] = before.at(pid::autoGain);
+    else if (! keepAutoGain)
+    {
+        valuesToApply[pid::autoGain] = 0.0f;
+        vocalChain.resetAutoGainCalibration();
+    }
 
     voxcraft::presets::PresetManager::applyStateImmediate(apvts, valuesToApply);
     if (recordUndo)
@@ -283,22 +313,19 @@ void VoxCraftAudioProcessor::applyPreset(const voxcraft::presets::Preset& preset
 
 bool VoxCraftAudioProcessor::undoLastChange(juce::String& outDesc)
 {
-    stopTimer();
-    activeGlides.clear();
+    finishActiveGlidesAndStop();
     return presetManager.undo(apvts, outDesc);
 }
 
 bool VoxCraftAudioProcessor::redoLastChange(juce::String& outDesc)
 {
-    stopTimer();
-    activeGlides.clear();
+    finishActiveGlidesAndStop();
     return presetManager.redo(apvts, outDesc);
 }
 
 void VoxCraftAudioProcessor::toggleAB()
 {
-    stopTimer();
-    activeGlides.clear();
+    finishActiveGlidesAndStop();
 
     if (slotBActive)
     {

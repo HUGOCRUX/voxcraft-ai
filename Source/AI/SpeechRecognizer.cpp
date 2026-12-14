@@ -262,14 +262,11 @@ void SpeechRecognizer::stopAndTranscribeAsync(const AIConfig& aiCfg,
         }
     }
 
-    const bool isPt = (settings.speechLanguage != 2);
     if (chosen.size() < 3200 || chosenPeak < 0.003f)
     {
         SpeechResult res;
         res.success = false;
-        res.errorMessage = isPt
-            ? voxcraft::u8("N\xc3\xa3o detetei voz. Fala para o microfone com o bot\xc3\xa3o TALK ativo ou grava pelo canal do FL Studio.")
-            : "No speech detected. Speak clearly while TALK is active or check your mic input.";
+        res.errorMessage = voxcraft::i18n::trLang(voxcraft::i18n::StrId::talkEmptyErr, settings.speechLanguage);
         if (onComplete)
             juce::MessageManager::callAsync([cb = std::move(onComplete), r = std::move(res)]() mutable { cb(std::move(r)); });
         return;
@@ -333,7 +330,7 @@ SpeechResult SpeechRecognizer::transcribeWithGemini(const AIConfig& aiCfg,
     textPart->setProperty("text",
         juce::String("Transcribe this voice command accurately for an audio vocal mixing plugin. Language hint: ")
         + settings.getSpeechLangCode()
-        + ". Preserve artist names like XXXTENTACION, Chris Grey, Alex Warren, Faouzia, Travis Scott, Don Toliver, Juice WRLD, The Weeknd, Billie Eilish, Rauw Alejandro, Bruno Mars. Output ONLY the clean spoken text, nothing else.");
+        + ". Preserve artist names like JVKE, Bryant Barnes, d4vd, Laufey, Chappell Roan, ROSALIA, XXXTENTACION, Chris Grey, Alex Warren, Faouzia, Travis Scott, Don Toliver, Juice WRLD, The Weeknd, Billie Eilish, Rauw Alejandro, Bruno Mars. Output ONLY the clean spoken text, nothing else.");
 
     auto* inlineData = new juce::DynamicObject();
     inlineData->setProperty("mimeType", "audio/wav");
@@ -419,8 +416,8 @@ SpeechResult SpeechRecognizer::transcribeWithOpenAI(const AIConfig& aiCfg,
     };
 
     appendField("model", "whisper-1");
-    appendField("language", settings.speechLanguage == 2 ? "en" : "pt");
-    appendField("prompt", "VoxCraft AI vocal mix preset: XXXTENTACION 2017, Chris Grey, Alex Warren, Faouzia, Don Toliver, Travis Scott, background vocals, ouvido esquerdo, auto-tune.");
+    appendField("language", voxcraft::i18n::getWhisperLangCode(settings.speechLanguage));
+    appendField("prompt", "VoxCraft AI vocal mix preset: JVKE, Bryant Barnes, Golden Hour, XXXTENTACION 2017, Chris Grey, Alex Warren, Faouzia, d4vd, Laufey, Don Toliver, Travis Scott, background vocals, ouvido esquerdo, auto-tune.");
 
     body << "--" << boundary << "\r\n"
          << "Content-Disposition: form-data; name=\"file\"; filename=\"talk.wav\"\r\n"
@@ -468,7 +465,7 @@ SpeechResult SpeechRecognizer::transcribeOfflineOS(const voxcraft::settings::Plu
                                                    const std::atomic<bool>& cancel)
 {
     SpeechResult res;
-    const bool isPt = (settings.speechLanguage != 2);
+    const bool isPt = (settings.speechLanguage <= 1);
 
     auto tmpWav = juce::File::getSpecialLocation(juce::File::tempDirectory)
                       .getChildFile("voxcraft_talk_" + juce::String(juce::Random::getSystemRandom().nextInt(999999)) + ".wav");
@@ -489,9 +486,10 @@ SpeechResult SpeechRecognizer::transcribeOfflineOS(const voxcraft::settings::Plu
         "if (-not $sel) { $sel = $infos | Select-Object -First 1; } "
         "$rec = New-Object System.Speech.Recognition.SpeechRecognitionEngine($sel); "
         "$phrases = New-Object System.Speech.Recognition.Choices @("
+        "'JVKE', 'Golden Hour', 'Bryant Barnes', 'd4vd', 'Laufey', 'Chappell Roan', 'ROSALIA', "
         "'XXXTENTACION', 'XXXTENTACION 2017', 'XXXTENTACION 2018', 'Chris Grey', 'Alex Warren', 'Faouzia', "
-        "'Travis Scott', 'Don Toliver', 'Juice WRLD', 'The Weeknd', 'Billie Eilish', 'Bruno Mars', "
-        "'Kanye West', 'Pop Smoke', 'Gracie Abrams', 'Lady Gaga', 'background vocals', 'harmonias', "
+        "'Travis Scott', 'The Weeknd 2011', 'Drake 2011', 'Don Toliver', 'Juice WRLD', 'The Weeknd', 'Billie Eilish', "
+        "'Kanye West', 'Pop Smoke', 'Gracie Abrams', 'Lady Gaga', 'background vocals', 'harmonias', 'melhora a minha voz', "
         "'so no ouvido esquerdo', 'so no ouvido direito', 'centrar voz', 'mais autotune', 'menos autotune', "
         "'mais reverb', 'menos reverb', 'mais brilho', 'voz mais limpa', 'menos sibilancia', 'efeito telefone'"
         "); "

@@ -1,4 +1,5 @@
 #include "LocalMixEngine.h"
+#include "../Settings/Localization.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -12,6 +13,8 @@ namespace voxcraft::ai
 namespace
 {
 
+enum class PromptLang { Pt = 0, En, Es, Fr, De, It };
+
 struct ArtistSignature
 {
     const char* displayName;
@@ -24,15 +27,16 @@ struct ArtistSignature
 juce::String normalizeAscii(const juce::String& input)
 {
     juce::String s = juce::String::fromUTF8(input.toRawUTF8()).toLowerCase();
-    // Map common Latin/Portuguese/Spanish accented characters to plain ASCII for rock-solid matching
-    static const std::array<std::pair<const char*, const char*>, 30> reps {{
+    // Map Latin/PT/ES/FR/DE/IT accented characters to plain ASCII for rock-solid matching
+    static const std::array<std::pair<const char*, const char*>, 36> reps {{
         { "\xc3\xa1", "a" }, { "\xc3\xa0", "a" }, { "\xc3\xa2", "a" }, { "\xc3\xa3", "a" }, { "\xc3\xa4", "a" },
         { "\xc3\xa9", "e" }, { "\xc3\xa8", "e" }, { "\xc3\xaa", "e" }, { "\xc3\xab", "e" },
         { "\xc3\xad", "i" }, { "\xc3\xac", "i" }, { "\xc3\xae", "i" }, { "\xc3\xaf", "i" },
         { "\xc3\xb3", "o" }, { "\xc3\xb2", "o" }, { "\xc3\xb4", "o" }, { "\xc3\xb5", "o" }, { "\xc3\xb6", "o" },
         { "\xc3\xba", "u" }, { "\xc3\xb9", "u" }, { "\xc3\xbb", "u" }, { "\xc3\xbc", "u" },
-        { "\xc3\xa7", "c" }, { "\xc3\xb1", "n" }, { "\xc4\x93", "e" }, { "\xc5\x8d", "o" },
-        { "\xe2\x80\x99", "'" }, { "\xe2\x80\x98", "'" }, { "\xe2\x80\x9c", "\"" }, { "\xe2\x80\x9d", "\"" }
+        { "\xc3\xa7", "c" }, { "\xc3\xb1", "n" }, { "\xc4\x93", "e" }, { "\xc5\x8d", "o" }, { "\xc3\x9f", "ss" },
+        { "\xe2\x80\x99", "'" }, { "\xe2\x80\x98", "'" }, { "\xe2\x80\x9c", "\"" }, { "\xe2\x80\x9d", "\"" },
+        { "\xc3\x81", "a" }, { "\xc3\x89", "e" }, { "\xc3\x8d", "i" }, { "\xc3\x93", "o" }, { "\xc3\x9a", "u" }
     }};
     for (const auto& r : reps)
         s = s.replace(juce::String::fromUTF8(r.first), r.second);
@@ -44,7 +48,7 @@ bool isWordChar(juce::juce_wchar c) noexcept
     return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '#';
 }
 
-bool matchTokenOrPhrase(const juce::String& hay, const char* needleC)
+bool findTokenSpan(const juce::String& hay, const char* needleC, int& outStart, int& outEnd)
 {
     const juce::String needle = normalizeAscii(needleC).trim();
     if (needle.isEmpty())
@@ -62,10 +66,19 @@ bool matchTokenOrPhrase(const juce::String& hay, const char* needleC)
         const bool rightOk = (endIdx >= hay.length()) || ! isWordChar(hay[endIdx]);
 
         if (leftOk && rightOk)
+        {
+            outStart = idx;
+            outEnd = endIdx;
             return true;
-
+        }
         start = idx + 1;
     }
+}
+
+bool matchTokenOrPhrase(const juce::String& hay, const char* needleC)
+{
+    int s = 0, e = 0;
+    return findTokenSpan(hay, needleC, s, e);
 }
 
 bool hitAny(const juce::String& hay, std::initializer_list<const char*> terms)
@@ -76,15 +89,166 @@ bool hitAny(const juce::String& hay, std::initializer_list<const char*> terms)
     return false;
 }
 
-bool detectPortuguese(const juce::String& norm)
+int damerauDistance(const juce::String& a, const juce::String& b)
 {
-    return hitAny(norm, {
+    const int n = a.length();
+    const int m = b.length();
+    if (n == 0) return m;
+    if (m == 0) return n;
+    if (std::abs(n - m) > 3) return std::abs(n - m);
+
+    std::vector<int> prev2(static_cast<size_t>(m + 1), 0);
+    std::vector<int> prev(static_cast<size_t>(m + 1), 0);
+    std::vector<int> cur(static_cast<size_t>(m + 1), 0);
+
+    for (int j = 0; j <= m; ++j)
+        prev[static_cast<size_t>(j)] = j;
+
+    for (int i = 1; i <= n; ++i)
+    {
+        cur[0] = i;
+        for (int j = 1; j <= m; ++j)
+        {
+            const int cost = (a[i - 1] == b[j - 1]) ? 0 : 1;
+            int d = std::min({
+                prev[static_cast<size_t>(j)] + 1,
+                cur[static_cast<size_t>(j - 1)] + 1,
+                prev[static_cast<size_t>(j - 1)] + cost
+            });
+            if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1])
+                d = std::min(d, prev2[static_cast<size_t>(j - 2)] + cost);
+            cur[static_cast<size_t>(j)] = d;
+        }
+        prev2 = prev;
+        prev = cur;
+    }
+    return prev[static_cast<size_t>(m)];
+}
+
+struct WordToken { juce::String word; int start = 0; int end = 0; };
+
+std::vector<WordToken> tokenizeWords(const juce::String& norm)
+{
+    std::vector<WordToken> out;
+    int i = 0;
+    const int len = norm.length();
+    while (i < len)
+    {
+        while (i < len && ! isWordChar(norm[i])) ++i;
+        if (i >= len) break;
+        const int s = i;
+        while (i < len && isWordChar(norm[i])) ++i;
+        out.push_back({ norm.substring(s, i), s, i });
+    }
+    return out;
+}
+
+bool isFuzzyStopWord(const juce::String& w)
+{
+    static const std::array<const char*, 32> stops {{
+        "quero", "quiero", "voglio", "menos", "reverb", "delay", "voice", "vocal",
+        "estilo", "melhora", "minha", "effect", "phone", "studio", "grave", "agudo",
+        "quente", "brilho", "limpo", "suave", "largo", "pouco", "muito", "poco",
+        "more", "less", "make", "want", "como", "para", "noise", "vocals"
+    }};
+    for (const char* s : stops)
+        if (w == s) return true;
+    return false;
+}
+
+bool fuzzyMatchAlias(const std::vector<WordToken>& words, const char* aliasC,
+                     int& outStart, int& outEnd, int& outLen)
+{
+    const juce::String alias = normalizeAscii(aliasC).trim();
+    const int aLen = alias.length();
+    if (aLen < 5 || words.empty())
+        return false;
+
+    const int maxDist = (aLen >= 8) ? 2 : 1;
+    int bestDist = 999;
+    int bestS = 0, bestE = 0;
+
+    for (size_t i = 0; i < words.size(); ++i)
+    {
+        for (size_t span = 1; span <= 3 && (i + span) <= words.size(); ++span)
+        {
+            if (span == 1 && isFuzzyStopWord(words[i].word))
+                continue;
+
+            juce::String cand;
+            for (size_t k = 0; k < span; ++k)
+            {
+                if (k > 0) cand << " ";
+                cand << words[i + k].word;
+            }
+            if (std::abs(cand.length() - aLen) > maxDist)
+                continue;
+            const int d = damerauDistance(cand, alias);
+            if (d <= maxDist && d < bestDist)
+            {
+                bestDist = d;
+                bestS = words[i].start;
+                bestE = words[i + span - 1].end;
+            }
+        }
+    }
+
+    if (bestDist <= maxDist)
+    {
+        outStart = bestS;
+        outEnd = bestE;
+        outLen = std::max(1, aLen - bestDist * 2);
+        return true;
+    }
+    return false;
+}
+
+PromptLang detectPromptLanguage(const juce::String& norm)
+{
+    if (hitAny(norm, { "quiero", "mas reverb", "menos graves", "oido", "izquierdo", "derecho", "mejora mi voz", "sin reverb", "afinar mas", "afinacion", "brillo en la voz", "eco en" }))
+        return PromptLang::Es;
+    if (hitAny(norm, { "je veux", "plus de", "moins de", "oreille", "gauche", "droite", "ameliorer ma voix", "ma voix", "effet telephone", "sans reverb" }))
+        return PromptLang::Fr;
+    if (hitAny(norm, { "ich will", "mehr hall", "weniger", "stimme", "linkes ohr", "rechtes ohr", "mehr glanz", "ohne hall", "auto tune starker" }))
+        return PromptLang::De;
+    if (hitAny(norm, { "voglio", "piu riverbero", "meno", "orecchio", "sinistro", "destro", "la mia voce", "effetto telefono", "senza riverbero" }))
+        return PromptLang::It;
+    if (hitAny(norm, {
         "quero", "estilo", "voz", "vocal", "vocais", "mais", "menos", "com", "sem",
         "menor", "maior", "ouvido", "esquerdo", "direito", "lado", "afinacao", "afinar",
         "brilho", "agudos", "graves", "sibilancia", "respiracao", "eco", "efeito",
         "telefone", "fundo", "harmonia", "coro", "mistura", "tira", "mete", "coloca",
-        "pouco", "muito", "limpo", "agressivo", "suave", "analise", "analisa"
-    });
+        "pouco", "muito", "limpo", "agressivo", "suave", "analise", "analisa", "melhora", "melhorar"
+    }))
+        return PromptLang::Pt;
+    if (hitAny(norm, { "i want", "make my", "less reverb", "more reverb", "left ear", "right ear", "fix my", "vocal", "voice", "brighter", "warmer", "less harsh" }))
+        return PromptLang::En;
+
+    switch (voxcraft::i18n::getActiveLanguage())
+    {
+        case 0: case 1: return PromptLang::Pt;
+        case 3:         return PromptLang::Es;
+        case 4:         return PromptLang::Fr;
+        case 5:         return PromptLang::De;
+        case 6:         return PromptLang::It;
+        default:        return PromptLang::En;
+    }
+}
+
+juce::String localizedReply(PromptLang lang, const char* pt, const char* en,
+                            const char* es = nullptr, const char* fr = nullptr,
+                            const char* de = nullptr, const char* it = nullptr)
+{
+    switch (lang)
+    {
+        case PromptLang::Pt: return voxcraft::u8(pt);
+        case PromptLang::Es: return voxcraft::u8(es ? es : en);
+        case PromptLang::Fr: return voxcraft::u8(fr ? fr : en);
+        case PromptLang::De: return voxcraft::u8(de ? de : en);
+        case PromptLang::It: return voxcraft::u8(it ? it : en);
+        case PromptLang::En:
+        default:             return voxcraft::u8(en);
+    }
 }
 
 void resetToCleanTemplate(const std::function<void(const char*, float)>& setP)
@@ -1376,6 +1540,280 @@ const std::vector<ArtistSignature>& getArtistDatabase()
                 { pid::delayOn, 1.0f }, { pid::delaySyncDiv, 3.0f }, { pid::delayMix, 24.0f }, { pid::delayFeedback, 46.0f },
                 { pid::spaceDuck, 30.0f }, { pid::fxOn, 1.0f }, { pid::fx1Type, 1.0f }, { pid::fx1Amount, 38.0f }
             }
+        },
+        {
+            "JVKE - Golden Hour",
+            { "jvke golden hour", "golden hour", "jvke", "this is what falling in love feels like", "jvke pop" },
+            "Cadeia JVKE Golden Hour: EQ Clarity brilhante (+34% ar), Sparkle reverb cintilante, shimmer +1 Oct suave, delay 1/4 pontuado e Silk/Punch limpo.",
+            "JVKE Golden Hour chain: luminous Clarity EQ, 34% Air, shimmering Sparkle reverb, subtle +1 Oct shimmer layer, dotted 1/4 delay & Silk sheen.",
+            {
+                { pid::tuneScale, 1.0f }, { pid::tuneRetuneSpeed, 38.0f }, { pid::tuneHumanize, 52.0f }, { pid::tuneFlexTune, 34.0f }, { pid::tuneVibrato, 70.0f }, { pid::tuneAmount, 86.0f },
+                { pid::tuneBendOctave, 2.0f }, { pid::tuneBendFormant, 1.0f }, { pid::tuneBendMix, 16.0f },
+                { pid::deesserAmount, 40.0f }, { pid::eqCharacter, 2.0f }, { pid::eqLowCut, 92.0f }, { pid::eqHighGain, 2.5f }, { pid::eqAir, 34.0f },
+                { pid::compCharacter, 1.0f }, { pid::compAmount, 56.0f }, { pid::glueAmount, 36.0f }, { pid::exciterAmount, 22.0f },
+                { pid::reverbType, 6.0f }, { pid::reverbMix, 28.0f }, { pid::reverbTime, 2.8f }, { pid::spaceDuck, 52.0f },
+                { pid::delayOn, 1.0f }, { pid::delaySyncDiv, 4.0f }, { pid::delayMix, 15.0f }, { pid::delayFeedback, 34.0f },
+                { pid::fxOn, 1.0f }, { pid::fx1Type, 1.0f }, { pid::fx1Amount, 24.0f }
+            }
+        },
+        {
+            "Bryant Barnes",
+            { "bryant barnes", "i'd rather pretend", "rather pretend", "nocturnal r&b" },
+            "Cadeia Bryant Barnes: R&B noturno aveludado, EQ Classic quente (cut 15.8kHz), compress\xc3\xa3o Silk + Tape 28%, Dark Hall profundo e Chorus sutil.",
+            "Bryant Barnes chain: velvety late-night piano R&B, Classic warm EQ, Silk comp + 28% Tape, Dark Hall & subtle stereo Chorus.",
+            {
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 40.0f }, { pid::tuneHumanize, 54.0f }, { pid::tuneFlexTune, 36.0f }, { pid::tuneVibrato, 74.0f }, { pid::tuneAmount, 86.0f },
+                { pid::deesserAmount, 36.0f }, { pid::eqCharacter, 3.0f }, { pid::eqLowCut, 76.0f }, { pid::eqHighCut, 15800.0f }, { pid::eqLowGain, 1.4f }, { pid::eqHighGain, 1.0f }, { pid::eqAir, 18.0f },
+                { pid::compCharacter, 1.0f }, { pid::compAmount, 50.0f }, { pid::glueAmount, 34.0f }, { pid::tapeAmount, 28.0f },
+                { pid::reverbType, 2.0f }, { pid::reverbMix, 26.0f }, { pid::reverbTime, 2.7f }, { pid::reverbTone, -28.0f }, { pid::spaceDuck, 46.0f },
+                { pid::delayOn, 1.0f }, { pid::delaySyncDiv, 3.0f }, { pid::delayMix, 12.0f }, { pid::delayTone, -42.0f },
+                { pid::fxOn, 1.0f }, { pid::fx1Type, 2.0f }, { pid::fx1Amount, 18.0f }
+            }
+        },
+        {
+            "d4vd Indie",
+            { "d4vd", "romantic homicide", "here with me d4vd" },
+            "Cadeia d4vd Indie: timbre lo-fi escuro (13.2kHz), EQ Tube, Lo-Fi Tape 32% e Dark Hall espa\xc3\xa7oso.",
+            "d4vd Indie chain: moody lo-fi intimacy with Tube EQ, 32% Lo-Fi Tape texture & spacious Dark Hall.",
+            {
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 30.0f }, { pid::tuneHumanize, 62.0f }, { pid::tuneFlexTune, 42.0f }, { pid::tuneVibrato, 76.0f }, { pid::tuneAmount, 80.0f },
+                { pid::eqCharacter, 5.0f }, { pid::eqLowCut, 98.0f }, { pid::eqHighCut, 13200.0f }, { pid::eqMidFreq, 1300.0f }, { pid::eqMidGain, 1.4f },
+                { pid::compCharacter, 3.0f }, { pid::compAmount, 54.0f }, { pid::tapeAmount, 34.0f },
+                { pid::reverbType, 2.0f }, { pid::reverbMix, 33.0f }, { pid::reverbTime, 3.2f }, { pid::reverbTone, -32.0f }, { pid::spaceDuck, 45.0f },
+                { pid::fxOn, 1.0f }, { pid::fx1Type, 9.0f }, { pid::fx1Amount, 32.0f }
+            }
+        },
+        {
+            "sombr Alt-Indie",
+            { "sombr", "undressed sombr", "back to friends sombr" },
+            "Cadeia sombr Alt-Indie: brilho emotivo Uptown, Chamber expansivo e Widener subtil.",
+            "sombr Alt-Indie chain: emotional alternative sheen with Uptown EQ, Punch comp & Chamber space.",
+            {
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 26.0f }, { pid::tuneHumanize, 64.0f }, { pid::tuneFlexTune, 46.0f }, { pid::tuneVibrato, 80.0f }, { pid::tuneAmount, 78.0f },
+                { pid::eqCharacter, 6.0f }, { pid::eqLowCut, 88.0f }, { pid::eqHighGain, 1.8f }, { pid::eqAir, 24.0f },
+                { pid::compCharacter, 0.0f }, { pid::compAmount, 52.0f }, { pid::glueAmount, 36.0f },
+                { pid::reverbType, 8.0f }, { pid::reverbMix, 24.0f }, { pid::reverbTime, 2.3f }, { pid::spaceDuck, 44.0f },
+                { pid::fxOn, 1.0f }, { pid::fx1Type, 1.0f }, { pid::fx1Amount, 22.0f }
+            }
+        },
+        {
+            "Laufey Jazz",
+            { "laufey", "from the start laufey", "jazz bossa" },
+            "Cadeia Laufey Jazz: calor anal\xc3\xb3gico Tube + Tape 30%, din\xc3\xa2mica org\xc3\xa2nica e afina\xc3\xa7\xc3\xa3o ultra-natural (10%).",
+            "Laufey Jazz chain: warm smoky Tube EQ + 30% Tape, organic compression & subtle 10% pitch polish.",
+            {
+                { pid::tuneScale, 1.0f }, { pid::tuneRetuneSpeed, 10.0f }, { pid::tuneHumanize, 82.0f }, { pid::tuneFlexTune, 64.0f }, { pid::tuneVibrato, 92.0f }, { pid::tuneAmount, 66.0f },
+                { pid::deesserAmount, 30.0f }, { pid::eqCharacter, 5.0f }, { pid::eqLowCut, 74.0f }, { pid::eqHighCut, 15400.0f }, { pid::eqLowGain, 1.6f }, { pid::eqHighGain, 0.8f },
+                { pid::compCharacter, 3.0f }, { pid::compAmount, 34.0f }, { pid::tapeAmount, 30.0f },
+                { pid::reverbType, 8.0f }, { pid::reverbMix, 18.0f }, { pid::reverbTime, 1.7f }, { pid::reverbTone, -22.0f }
+            }
+        },
+        {
+            "Chappell Roan",
+            { "chappell roan", "pink pony club", "good luck babe" },
+            "Cadeia Chappell Roan: synth-pop teatral vibrante com EQ Uptown, Glue + Bright Hall + delay 1/8.",
+            "Chappell Roan chain: vibrant theatrical synth-pop with Uptown sheen, Silk + Glue & Bright Hall.",
+            {
+                { pid::tuneScale, 1.0f }, { pid::tuneRetuneSpeed, 28.0f }, { pid::tuneHumanize, 58.0f }, { pid::tuneFlexTune, 42.0f }, { pid::tuneVibrato, 78.0f }, { pid::tuneAmount, 82.0f },
+                { pid::deesserAmount, 42.0f }, { pid::eqCharacter, 6.0f }, { pid::eqLowCut, 98.0f }, { pid::eqHighGain, 2.6f }, { pid::eqAir, 36.0f },
+                { pid::compCharacter, 1.0f }, { pid::compAmount, 56.0f }, { pid::glueAmount, 40.0f },
+                { pid::reverbType, 7.0f }, { pid::reverbMix, 23.0f }, { pid::reverbTime, 2.1f }, { pid::spaceDuck, 46.0f },
+                { pid::delayOn, 1.0f }, { pid::delaySyncDiv, 6.0f }, { pid::delayMix, 14.0f }
+            }
+        },
+        {
+            "ROSALIA Motomami",
+            { "rosalia", "motomami", "saoko" },
+            "Cadeia ROSAL\xc3\x8d" "A Motomami: recorte cir\xc3\xbargico na frente com FET + Clarity EQ, Short Plate e Widener.",
+            "ROSALIA Motomami chain: ultra-forward surgical pop bite with Clarity EQ, FET & Short Plate.",
+            {
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 46.0f }, { pid::tuneHumanize, 42.0f }, { pid::tuneFlexTune, 28.0f }, { pid::tuneVibrato, 64.0f }, { pid::tuneAmount, 88.0f },
+                { pid::deesserAmount, 44.0f }, { pid::eqCharacter, 2.0f }, { pid::eqLowCut, 104.0f }, { pid::eqMidFreq, 2700.0f }, { pid::eqMidGain, 1.8f }, { pid::eqHighGain, 2.4f }, { pid::eqAir, 30.0f },
+                { pid::compCharacter, 5.0f }, { pid::compAmount, 64.0f },
+                { pid::reverbType, 1.0f }, { pid::reverbMix, 15.0f }, { pid::reverbTime, 1.3f },
+                { pid::fxOn, 1.0f }, { pid::fx1Type, 1.0f }, { pid::fx1Amount, 22.0f }
+            }
+        },
+        {
+            "Feid Melodic",
+            { "feid", "ferxxo", "luna feid" },
+            "Cadeia Feid Medallo: urbano melódico polido (66% tune), Punch + Plate + delay 1/8.",
+            "Feid Medallo chain: polished melodic urbano vocal with Punch comp, Plate & 1/8 sync delay.",
+            {
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 66.0f }, { pid::tuneHumanize, 28.0f }, { pid::tuneFlexTune, 18.0f }, { pid::tuneVibrato, 42.0f }, { pid::tuneAmount, 94.0f },
+                { pid::deesserAmount, 40.0f }, { pid::eqCharacter, 1.0f }, { pid::eqLowCut, 98.0f }, { pid::eqHighGain, 2.2f }, { pid::eqAir, 28.0f },
+                { pid::compCharacter, 0.0f }, { pid::compAmount, 62.0f }, { pid::glueAmount, 36.0f },
+                { pid::reverbType, 5.0f }, { pid::reverbMix, 19.0f }, { pid::reverbTime, 1.7f }, { pid::spaceDuck, 50.0f },
+                { pid::delayOn, 1.0f }, { pid::delaySyncDiv, 6.0f }, { pid::delayMix, 15.0f }
+            }
+        },
+        {
+            "Myles Smith",
+            { "myles smith", "stargazing" },
+            "Cadeia Myles Smith: voz folk-pop ac\xc3\xbastica quente, Clear Hall espa\xc3\xa7oso e afina\xc3\xa7\xc3\xa3o suave.",
+            "Myles Smith chain: warm acoustic folk-pop belt with Natural EQ, Glue & Clear Hall.",
+            {
+                { pid::tuneScale, 1.0f }, { pid::tuneRetuneSpeed, 22.0f }, { pid::tuneHumanize, 68.0f }, { pid::tuneFlexTune, 50.0f }, { pid::tuneVibrato, 82.0f }, { pid::tuneAmount, 76.0f },
+                { pid::eqCharacter, 0.0f }, { pid::eqLowCut, 80.0f }, { pid::eqLowGain, 1.0f }, { pid::eqHighGain, 1.8f }, { pid::eqAir, 22.0f },
+                { pid::compCharacter, 2.0f }, { pid::compAmount, 48.0f }, { pid::glueAmount, 36.0f },
+                { pid::reverbType, 9.0f }, { pid::reverbMix, 22.0f }, { pid::reverbTime, 2.4f }, { pid::spaceDuck, 45.0f }
+            }
+        },
+        {
+            "Gigi Perez",
+            { "gigi perez", "sailor song" },
+            "Cadeia Gigi Perez: folk intimista org\xc3\xa2nico, fita suave e Chamber quente.",
+            "Gigi Perez chain: intimate acoustic folk warmth with Smooth comp, Tape & Chamber.",
+            {
+                { pid::tuneScale, 1.0f }, { pid::tuneRetuneSpeed, 16.0f }, { pid::tuneHumanize, 74.0f }, { pid::tuneFlexTune, 56.0f }, { pid::tuneVibrato, 86.0f }, { pid::tuneAmount, 72.0f },
+                { pid::deesserAmount, 34.0f }, { pid::eqCharacter, 0.0f }, { pid::eqLowCut, 82.0f }, { pid::eqLowGain, 0.8f }, { pid::eqHighGain, 1.4f }, { pid::eqAir, 18.0f },
+                { pid::compCharacter, 2.0f }, { pid::compAmount, 44.0f }, { pid::tapeAmount, 22.0f },
+                { pid::reverbType, 8.0f }, { pid::reverbMix, 22.0f }, { pid::reverbTime, 2.1f }
+            }
+        },
+        {
+            "Teto / WIU BR",
+            { "teto", "wiu", "trap br" },
+            "Cadeia Teto / WIU: trap melódico brasileiro com tune firme (76%), Dark Hall e delay 1/8.",
+            "Teto / WIU chain: crisp melodic Brazilian trap with 76% tune, Dense comp & Dark Hall.",
+            {
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 76.0f }, { pid::tuneHumanize, 20.0f }, { pid::tuneFlexTune, 14.0f }, { pid::tuneVibrato, 34.0f }, { pid::tuneAmount, 96.0f },
+                { pid::deesserAmount, 42.0f }, { pid::eqCharacter, 1.0f }, { pid::eqLowCut, 98.0f }, { pid::eqHighGain, 2.4f }, { pid::eqAir, 28.0f },
+                { pid::compCharacter, 4.0f }, { pid::compAmount, 64.0f },
+                { pid::reverbType, 2.0f }, { pid::reverbMix, 21.0f }, { pid::reverbTime, 2.1f }, { pid::spaceDuck, 46.0f },
+                { pid::delayOn, 1.0f }, { pid::delaySyncDiv, 6.0f }, { pid::delayMix, 15.0f }
+            }
+        },
+        {
+            "Ninho / Gims FR",
+            { "ninho", "gims", "rap fr" },
+            "Cadeia Ninho / Gims: voz francesa na frente com Clarity/Modern EQ, Dense comp e eco 1/8.",
+            "Ninho / Gims chain: forward polished French rap-pop vocal with Dense comp & 1/8 delay.",
+            {
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 60.0f }, { pid::tuneHumanize, 34.0f }, { pid::tuneFlexTune, 24.0f }, { pid::tuneVibrato, 48.0f }, { pid::tuneAmount, 92.0f },
+                { pid::deesserAmount, 40.0f }, { pid::eqCharacter, 1.0f }, { pid::eqLowCut, 96.0f }, { pid::eqMidFreq, 2500.0f }, { pid::eqMidGain, 1.5f }, { pid::eqHighGain, 2.0f },
+                { pid::compCharacter, 4.0f }, { pid::compAmount, 64.0f }, { pid::glueAmount, 34.0f },
+                { pid::reverbType, 1.0f }, { pid::reverbMix, 16.0f }, { pid::reverbTime, 1.4f },
+                { pid::delayOn, 1.0f }, { pid::delaySyncDiv, 6.0f }, { pid::delayMix, 13.0f }
+            }
+        },
+        {
+            "The Weeknd 2011 (H.O.B.)",
+            { "weeknd 2011", "the weeknd 2011", "house of balloons", "trilogy weeknd", "trilogy" },
+            "Era The Weeknd 2011 (House Of Balloons): ambiente escuro hipn\xc3\xb3tico, Dark Hall 34%, delay 1/4 + Chorus e fita.",
+            "The Weeknd 2011 (House Of Balloons) era: moody hazy cave with 34% Dark Hall, 1/4 delay, Chorus & Tape.",
+            {
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 34.0f }, { pid::tuneHumanize, 52.0f }, { pid::tuneFlexTune, 36.0f }, { pid::tuneVibrato, 68.0f }, { pid::tuneAmount, 86.0f },
+                { pid::deesserAmount, 36.0f }, { pid::eqCharacter, 3.0f }, { pid::eqLowCut, 86.0f }, { pid::eqHighCut, 15200.0f }, { pid::eqLowGain, 1.2f },
+                { pid::compCharacter, 1.0f }, { pid::compAmount, 52.0f }, { pid::tapeAmount, 32.0f },
+                { pid::reverbType, 2.0f }, { pid::reverbMix, 34.0f }, { pid::reverbTime, 3.6f }, { pid::reverbTone, -30.0f }, { pid::spaceDuck, 46.0f },
+                { pid::delayOn, 1.0f }, { pid::delaySyncDiv, 3.0f }, { pid::delayMix, 20.0f }, { pid::delayFeedback, 38.0f },
+                { pid::fxOn, 1.0f }, { pid::fx1Type, 2.0f }, { pid::fx1Amount, 24.0f }
+            }
+        },
+        {
+            "The Weeknd 2016 (Starboy)",
+            { "weeknd 2016", "the weeknd 2016", "starboy" },
+            "Era The Weeknd 2016 (Starboy): brilho pop-trap cir\xc3\xbargico Uptown, Punch comp, Short Plate e Widener.",
+            "The Weeknd 2016 (Starboy) era: razor-crisp pop sheen with Uptown EQ, Punch comp & Short Plate.",
+            {
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 48.0f }, { pid::tuneHumanize, 44.0f }, { pid::tuneFlexTune, 28.0f }, { pid::tuneVibrato, 60.0f }, { pid::tuneAmount, 90.0f },
+                { pid::deesserAmount, 42.0f }, { pid::eqCharacter, 6.0f }, { pid::eqLowCut, 98.0f }, { pid::eqHighGain, 2.6f }, { pid::eqAir, 32.0f },
+                { pid::compCharacter, 0.0f }, { pid::compAmount, 62.0f }, { pid::glueAmount, 38.0f },
+                { pid::reverbType, 1.0f }, { pid::reverbMix, 17.0f }, { pid::reverbTime, 1.6f },
+                { pid::fxOn, 1.0f }, { pid::fx1Type, 1.0f }, { pid::fx1Amount, 22.0f }
+            }
+        },
+        {
+            "Drake 2011 (Take Care)",
+            { "drake 2011", "take care", "40 underwater" },
+            "Era Drake 2011 (Take Care): corte agudos submerso 8.8kHz, calor anal\xc3\xb3gico Tube + Tape e Dark Hall quente.",
+            "Drake 2011 (Take Care) era: iconic 8.8kHz underwater low-pass, warm Tube + Tape & Dark Hall.",
+            {
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 40.0f }, { pid::tuneHumanize, 50.0f }, { pid::tuneFlexTune, 34.0f }, { pid::tuneVibrato, 64.0f }, { pid::tuneAmount, 86.0f },
+                { pid::eqCharacter, 5.0f }, { pid::eqLowCut, 76.0f }, { pid::eqHighCut, 8800.0f }, { pid::eqLowGain, 2.0f }, { pid::eqHighGain, -2.5f },
+                { pid::compCharacter, 3.0f }, { pid::compAmount, 54.0f }, { pid::tapeAmount, 32.0f },
+                { pid::reverbType, 2.0f }, { pid::reverbMix, 28.0f }, { pid::reverbTime, 2.8f }, { pid::reverbTone, -45.0f }, { pid::spaceDuck, 44.0f }
+            }
+        },
+        {
+            "Drake 2015 (Dry Punch)",
+            { "drake 2015", "iyrtitl", "if you're reading this" },
+            "Era Drake 2015: ataque seco na cara (Dense comp, Ambiance 9%) e calor de v\xc3\xa1lvula discreto.",
+            "Drake 2015 era: dry in-your-face rap punch with Dense comp, minimal Ambiance & Analog Warmth.",
+            {
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 22.0f }, { pid::tuneHumanize, 56.0f }, { pid::tuneFlexTune, 38.0f }, { pid::tuneVibrato, 68.0f }, { pid::tuneAmount, 80.0f },
+                { pid::deesserAmount, 36.0f }, { pid::eqCharacter, 3.0f }, { pid::eqLowCut, 92.0f }, { pid::eqLowGain, 1.0f }, { pid::eqMidFreq, 2400.0f }, { pid::eqMidGain, 1.5f },
+                { pid::compCharacter, 4.0f }, { pid::compAmount, 66.0f }, { pid::glueAmount, 36.0f },
+                { pid::reverbType, 12.0f }, { pid::reverbMix, 9.0f }, { pid::reverbTime, 0.8f },
+                { pid::fxOn, 1.0f }, { pid::fx1Type, 7.0f }, { pid::fx1Amount, 20.0f }
+            }
+        },
+        {
+            "Travis Scott 2015 (Rodeo)",
+            { "travis scott 2015", "travis 2015", "rodeo" },
+            "Era Travis Scott 2015 (Rodeo): hard-tune 88%, mordida saturada Tube Drive, Dark Hall e eco 1/4.",
+            "Travis Scott 2015 (Rodeo) era: gritty 88% auto-tune bite, Tube Drive saturation & Dark Hall.",
+            {
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 88.0f }, { pid::tuneHumanize, 12.0f }, { pid::tuneFlexTune, 8.0f }, { pid::tuneVibrato, 20.0f }, { pid::tuneAmount, 98.0f },
+                { pid::deesserAmount, 38.0f }, { pid::eqCharacter, 7.0f }, { pid::eqLowCut, 96.0f }, { pid::eqMidFreq, 1800.0f }, { pid::eqMidGain, 1.6f }, { pid::eqHighGain, 1.8f },
+                { pid::compCharacter, 4.0f }, { pid::compAmount, 68.0f },
+                { pid::reverbType, 2.0f }, { pid::reverbMix, 24.0f }, { pid::reverbTime, 2.4f }, { pid::reverbTone, -26.0f }, { pid::spaceDuck, 46.0f },
+                { pid::delayOn, 1.0f }, { pid::delaySyncDiv, 3.0f }, { pid::delayMix, 16.0f },
+                { pid::fxOn, 1.0f }, { pid::fx1Type, 8.0f }, { pid::fx1Amount, 24.0f }
+            }
+        },
+        {
+            "Travis Scott 2018 (Astroworld)",
+            { "travis scott 2018", "travis 2018", "astroworld" },
+            "Era Travis Scott 2018 (Astroworld): espa\xc3\xa7o psicad\xc3\xa9lico vasto (33% Dark Hall), Chorus largo e eco 1/4 com ducking.",
+            "Travis Scott 2018 (Astroworld) era: vast psychedelic stereo space, Dark Hall, Chorus & 1/4 ducked delay.",
+            {
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 84.0f }, { pid::tuneHumanize, 16.0f }, { pid::tuneFlexTune, 10.0f }, { pid::tuneVibrato, 24.0f }, { pid::tuneAmount, 96.0f },
+                { pid::deesserAmount, 40.0f }, { pid::eqCharacter, 1.0f }, { pid::eqLowCut, 92.0f }, { pid::eqLowGain, 1.0f }, { pid::eqHighGain, 1.6f }, { pid::eqAir, 26.0f },
+                { pid::compCharacter, 4.0f }, { pid::compAmount, 64.0f }, { pid::tapeAmount, 24.0f },
+                { pid::reverbType, 2.0f }, { pid::reverbMix, 33.0f }, { pid::reverbTime, 3.2f }, { pid::reverbTone, -28.0f }, { pid::spaceDuck, 50.0f },
+                { pid::delayOn, 1.0f }, { pid::delaySyncDiv, 3.0f }, { pid::delayMix, 18.0f }, { pid::delayFeedback, 38.0f },
+                { pid::fxOn, 1.0f }, { pid::fx1Type, 2.0f }, { pid::fx1Amount, 26.0f }, { pid::fx2Type, 1.0f }, { pid::fx2Amount, 22.0f }
+            }
+        },
+        {
+            "Kanye West 2008 (808s)",
+            { "kanye 2008", "808s", "heartbreak", "808s & heartbreak" },
+            "Era Kanye West 2008 (808s): hard-tune ic\xc3\xb3nico (92%), EQ Clean cristalino, Digital reverb e eco 1/4.",
+            "Kanye West 2008 (808s) era: iconic 92% minimal hard-tune over cold Clean EQ & Digital Hall.",
+            {
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 92.0f }, { pid::tuneHumanize, 8.0f }, { pid::tuneFlexTune, 5.0f }, { pid::tuneVibrato, 14.0f }, { pid::tuneAmount, 100.0f },
+                { pid::deesserAmount, 36.0f }, { pid::eqCharacter, 4.0f }, { pid::eqLowCut, 90.0f }, { pid::eqHighGain, 1.6f }, { pid::eqAir, 18.0f },
+                { pid::compCharacter, 4.0f }, { pid::compAmount, 60.0f },
+                { pid::reverbType, 3.0f }, { pid::reverbMix, 28.0f }, { pid::reverbTime, 2.7f }, { pid::spaceDuck, 44.0f },
+                { pid::delayOn, 1.0f }, { pid::delaySyncDiv, 3.0f }, { pid::delayMix, 14.0f }
+            }
+        },
+        {
+            "Billie Eilish 2024 (HMHAS)",
+            { "billie 2024", "billie eilish 2024", "hmhas", "hit me hard and soft", "birds of a feather" },
+            "Era Billie Eilish 2024: Chamber cinematogr\xc3\xa1" "fico envolvente, calor intimo e afina\xc3\xa7\xc3\xa3o transparente.",
+            "Billie Eilish 2024 era: lush cinematic Chamber sweep with intimate chest weight & transparent tune.",
+            {
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 18.0f }, { pid::tuneHumanize, 74.0f }, { pid::tuneFlexTune, 54.0f }, { pid::tuneVibrato, 86.0f }, { pid::tuneAmount, 76.0f },
+                { pid::deesserAmount, 42.0f }, { pid::eqCharacter, 1.0f }, { pid::eqLowCut, 76.0f }, { pid::eqLowGain, 1.4f }, { pid::eqAir, 26.0f },
+                { pid::compCharacter, 2.0f }, { pid::compAmount, 48.0f }, { pid::glueAmount, 36.0f },
+                { pid::reverbType, 8.0f }, { pid::reverbMix, 30.0f }, { pid::reverbTime, 3.0f }, { pid::spaceDuck, 46.0f },
+                { pid::fxOn, 1.0f }, { pid::fx1Type, 1.0f }, { pid::fx1Amount, 20.0f }
+            }
+        },
+        {
+            "Taylor Swift 2020 (Folklore)",
+            { "taylor 2020", "folklore", "evermore", "taylor swift folklore" },
+            "Era Taylor Swift 2020 (Folklore): timbre de madeira ac\xc3\xbastico intimista, fita suave e Room org\xc3\xa2nico.",
+            "Taylor Swift 2020 (Folklore) era: close wood-room storytelling with Natural EQ, Tape & soft Room.",
+            {
+                { pid::tuneScale, 1.0f }, { pid::tuneRetuneSpeed, 14.0f }, { pid::tuneHumanize, 76.0f }, { pid::tuneFlexTune, 58.0f }, { pid::tuneVibrato, 86.0f }, { pid::tuneAmount, 72.0f },
+                { pid::deesserAmount, 34.0f }, { pid::eqCharacter, 0.0f }, { pid::eqLowCut, 82.0f }, { pid::eqHighCut, 16500.0f }, { pid::eqLowGain, 1.0f }, { pid::eqHighGain, 1.2f },
+                { pid::compCharacter, 2.0f }, { pid::compAmount, 42.0f }, { pid::tapeAmount, 22.0f },
+                { pid::reverbType, 4.0f }, { pid::reverbMix, 16.0f }, { pid::reverbTime, 1.5f }
+            }
         }
     };
     return db;
@@ -1386,7 +1824,7 @@ void applyKeyAndScale(const juce::String& norm,
                       bool matchedFull,
                       const std::function<void(const char*, float)>& setP,
                       std::vector<juce::String>& notes,
-                      bool isPt)
+                      PromptLang lang)
 {
     static constexpr std::array<std::pair<const char*, int>, 17> keyMap {{
         { "c#", 1 }, { "db", 1 }, { "d#", 3 }, { "eb", 3 },
@@ -1407,12 +1845,24 @@ void applyKeyAndScale(const juce::String& norm,
         const juce::String n(name);
         if (matchTokenOrPhrase(norm, (juce::String("in ") + n).toRawUTF8())
             || matchTokenOrPhrase(norm, (juce::String("em ") + n).toRawUTF8())
+            || matchTokenOrPhrase(norm, (juce::String("en ") + n).toRawUTF8())
             || matchTokenOrPhrase(norm, (juce::String("key ") + n).toRawUTF8())
             || matchTokenOrPhrase(norm, (juce::String("tom ") + n).toRawUTF8())
+            || matchTokenOrPhrase(norm, (juce::String("tonalidad ") + n).toRawUTF8())
+            || matchTokenOrPhrase(norm, (juce::String("tonalite ") + n).toRawUTF8())
+            || matchTokenOrPhrase(norm, (juce::String("tonart ") + n).toRawUTF8())
+            || matchTokenOrPhrase(norm, (juce::String("tonalita ") + n).toRawUTF8())
             || matchTokenOrPhrase(norm, (n + " minor").toRawUTF8())
             || matchTokenOrPhrase(norm, (n + " major").toRawUTF8())
             || matchTokenOrPhrase(norm, (n + " menor").toRawUTF8())
             || matchTokenOrPhrase(norm, (n + " maior").toRawUTF8())
+            || matchTokenOrPhrase(norm, (n + " mayor").toRawUTF8())
+            || matchTokenOrPhrase(norm, (n + " mineur").toRawUTF8())
+            || matchTokenOrPhrase(norm, (n + " majeur").toRawUTF8())
+            || matchTokenOrPhrase(norm, (n + " moll").toRawUTF8())
+            || matchTokenOrPhrase(norm, (n + " dur").toRawUTF8())
+            || matchTokenOrPhrase(norm, (n + " minore").toRawUTF8())
+            || matchTokenOrPhrase(norm, (n + " maggiore").toRawUTF8())
             || matchTokenOrPhrase(norm, (n + "m").toRawUTF8())
             || matchTokenOrPhrase(norm, (n + " maj").toRawUTF8())
             || matchTokenOrPhrase(norm, (n + " min").toRawUTF8()))
@@ -1433,31 +1883,36 @@ void applyKeyAndScale(const juce::String& norm,
         setP(pid::tuneKey, static_cast<float>(chosenKey));
 
         int sc = 2; // Minor default when musical key given
-        if      (hitAny(norm, { "harmonic minor", "menor harmonica", "harmonica" })) sc = 3;
-        else if (hitAny(norm, { "melodic minor", "menor melodica" }))                 sc = 4;
-        else if (hitAny(norm, { "pentatonic major", "pentatonica maior" }))          sc = 5;
-        else if (hitAny(norm, { "pentatonic", "pentatonica" }))                      sc = 6;
-        else if (hitAny(norm, { "blues" }))                                          sc = 7;
-        else if (hitAny(norm, { "dorian", "dorico" }))                               sc = 8;
-        else if (hitAny(norm, { "mixolydian", "mixolidio" }))                        sc = 9;
-        else if (hitAny(norm, { "major", "maior", "maj" }))                          sc = 1;
-        else if (hitAny(norm, { "chromatic", "cromatica", "cromatico" }))            sc = 0;
+        if      (hitAny(norm, { "harmonic minor", "menor harmonica", "menor armonica", "mineur harmonique", "minore armonica", "harmonica", "armonica" })) sc = 3;
+        else if (hitAny(norm, { "melodic minor", "menor melodica", "mineur melodique", "minore melodica" }))                                               sc = 4;
+        else if (hitAny(norm, { "pentatonic major", "pentatonica maior", "pentatonica mayor", "pentatonique majeur" }))                                    sc = 5;
+        else if (hitAny(norm, { "pentatonic", "pentatonica", "pentatonique", "pentatonik" }))                                                              sc = 6;
+        else if (hitAny(norm, { "blues" }))                                                                                                                sc = 7;
+        else if (hitAny(norm, { "dorian", "dorico", "dorien", "dorisch" }))                                                                                sc = 8;
+        else if (hitAny(norm, { "mixolydian", "mixolidio", "mixolydien" }))                                                                                sc = 9;
+        else if (hitAny(norm, { "major", "maior", "mayor", "majeur", "maggiore", "dur", "maj" }))                                                          sc = 1;
+        else if (hitAny(norm, { "chromatic", "cromatica", "cromatico", "chromatique", "chromatisch" }))                                                    sc = 0;
 
         setP(pid::tuneScale, static_cast<float>(sc));
         const auto& keys = voxcraft::params::keyChoices();
         const auto& scChoices = voxcraft::params::scaleChoices();
         const juce::String scName = scChoices[static_cast<size_t>(std::clamp(sc, 0, 10))];
-        notes.push_back(voxcraft::u8(isPt ? "Tonalidade em " : "Key set to ")
-                        + juce::String(keys[static_cast<size_t>(chosenKey)]) + " " + scName);
+        notes.push_back(localizedReply(lang,
+            "Tonalidade em ", "Key set to ",
+            "Tonalidad en ", "Tonalité en ", "Tonart ", "Tonalità in ")
+            + juce::String(keys[static_cast<size_t>(chosenKey)]) + " " + scName);
     }
     else if (matchedFull && profile.hasSignal && profile.keyConfidence > 0.38f)
     {
         setP(pid::tuneKey, static_cast<float>(std::clamp(profile.detectedKey, 0, 11)));
         setP(pid::tuneScale, static_cast<float>(std::clamp(profile.detectedScale, 1, 2)));
         const auto& keys = voxcraft::params::keyChoices();
-        notes.push_back(voxcraft::u8(isPt ? "Tom detetado automaticamente: " : "Auto-matched detected key: ")
-                        + juce::String(keys[static_cast<size_t>(std::clamp(profile.detectedKey, 0, 11))])
-                        + (profile.detectedScale == 1 ? " Maj" : " Min"));
+        notes.push_back(localizedReply(lang,
+            "Tom detetado automaticamente: ", "Auto-matched detected key: ",
+            "Tono detectado automáticamente: ", "Tonalité détectée auto : ",
+            "Tonart automatisch erkannt: ", "Tonalità rilevata automaticamente: ")
+            + juce::String(keys[static_cast<size_t>(std::clamp(profile.detectedKey, 0, 11))])
+            + (profile.detectedScale == 1 ? " Maj" : " Min"));
     }
 }
 
@@ -1465,7 +1920,7 @@ void compensateForVoice(const VocalProfile& prof,
                         std::map<juce::String, float>& changes,
                         const juce::AudioProcessorValueTreeState& apvts,
                         std::vector<juce::String>& notes,
-                        bool isPt)
+                        PromptLang lang)
 {
     if (! prof.hasSignal)
         return;
@@ -1485,10 +1940,33 @@ void compensateForVoice(const VocalProfile& prof,
     if (prof.recommendedVoiceType > 0)
         changes[pid::tuneVoiceType] = static_cast<float>(std::clamp(prof.recommendedVoiceType, 1, 3));
 
+    // Pitch-stability & vibrato-aware Tune calibration
+    if (prof.pitchStabilityPct > 0.0f && prof.pitchStabilityPct < 58.0f)
+    {
+        bump(pid::tuneRetuneSpeed, 8.0f);
+        bump(pid::tuneHumanize, -8.0f);
+        notes.push_back(localizedReply(lang,
+            "Estabilização extra de afinação ajustada à dinâmica vocal",
+            "Added gentle pitch stabilization tailored to vocal glide",
+            "Estabilización vocal extra ajustada al análisis",
+            "Stabilisation douce ajustée à la justesse vocale",
+            "Sanfte Tonhöhenstabilisierung an Stimme angepasst",
+            "Stabilizzazione intonazione calibrata sulla voce"));
+    }
+    else if (prof.pitchStabilityPct > 84.0f)
+    {
+        bump(pid::tuneHumanize, 10.0f);
+        bump(pid::tuneFlexTune, 8.0f);
+    }
+
     if (prof.vibratoDepthCents > 32.0f)
     {
-        bump(pid::tuneVibrato, 14.0f);
-        bump(pid::tuneFlexTune, 10.0f);
+        bump(pid::tuneVibrato, 16.0f);
+        bump(pid::tuneFlexTune, 12.0f);
+    }
+    else if (prof.vibratoDepthCents < 12.0f && prof.pitchStabilityPct > 70.0f)
+    {
+        bump(pid::tuneVibrato, -6.0f);
     }
 
     if (prof.sibilanceDb > -4.5f)
@@ -1496,8 +1974,14 @@ void compensateForVoice(const VocalProfile& prof,
         changes[pid::cleanupOn] = 1.0f;
         changes[pid::deesserFocus] = std::clamp(prof.sibilancePeakHz, 4200.0f, 10000.0f);
         bump(pid::deesserAmount, 18.0f);
-        notes.push_back(voxcraft::u8(isPt ? "De-Esser afinado para os teus 'S' aos " : "De-Esser aimed at your S's @ ")
-                        + juce::String(static_cast<int>(prof.sibilancePeakHz)) + " Hz");
+        notes.push_back(localizedReply(lang,
+            "De-Esser afinado para os teus 'S' aos ",
+            "De-Esser aimed at your S's @ ",
+            "De-Esser apuntado a tus 'S' en ",
+            "De-Esser calibré sur vos 'S' à ",
+            "De-Esser gezielt auf S-Laute bei ",
+            "De-Esser calibrato sulle 'S' a ")
+            + juce::String(static_cast<int>(prof.sibilancePeakHz)) + " Hz");
     }
 
     if (prof.lowBoomDb > 4.5f || prof.subRumbleDb > -3.0f)
@@ -1508,7 +1992,13 @@ void compensateForVoice(const VocalProfile& prof,
         if (const auto* s = voxcraft::params::findSpec(pid::eqLowCut))
             changes[pid::eqLowCut] = voxcraft::params::clampSpecValue(*s, nextCut);
         bump(pid::eqLowGain, -2.0f);
-        notes.push_back(voxcraft::u8(isPt ? "Limpeza de excesso de graves na tua grava\xc3\xa7\xc3\xa3o" : "Cleaned excess low-end boom from your mic"));
+        notes.push_back(localizedReply(lang,
+            "Limpeza de excesso de graves na tua gravação",
+            "Cleaned excess low-end boom from your mic",
+            "Limpieza de exceso de graves del micrófono",
+            "Nettoyage de l'excès de graves du micro",
+            "Überschüssiges Bassdröhnen des Mikros gesäubert",
+            "Pulizia dell'eccesso di basse frequenze"));
     }
     else if (prof.lowBoomDb < -4.5f)
     {
@@ -1516,7 +2006,13 @@ void compensateForVoice(const VocalProfile& prof,
         bump(pid::eqLowCut, -12.0f);
         bump(pid::eqLowGain, 2.0f);
         bump(pid::tapeAmount, 10.0f);
-        notes.push_back(voxcraft::u8(isPt ? "Corpo extra para encorpar voz fina" : "Added low-mid warmth for thin mic balance"));
+        notes.push_back(localizedReply(lang,
+            "Corpo extra para encorpar voz fina",
+            "Added low-mid warmth for thin mic balance",
+            "Cuerpo extra en medios-graves para voz delgada",
+            "Chaleur ajoutée dans le bas-médium",
+            "Zusätzliche Wärme für dünne Stimmaufnahme",
+            "Corpo extra nei medio-bassi per bilanciare il mic"));
     }
 
     if (prof.mudDb > 2.8f)
@@ -1526,8 +2022,14 @@ void compensateForVoice(const VocalProfile& prof,
         changes[pid::eqMidFreq] = mudHz;
         changes[pid::eqMidQ] = 1.6f;
         changes[pid::eqMidGain] = -2.6f;
-        notes.push_back(voxcraft::u8(isPt ? "Corte cir\xc3\xba" "rgico de resson\xc3\xa2ncia aos " : "Tamed boxy resonance @ ")
-                        + juce::String(static_cast<int>(mudHz)) + " Hz");
+        notes.push_back(localizedReply(lang,
+            "Corte cirúrgico de ressonância aos ",
+            "Tamed boxy resonance @ ",
+            "Recorte quirúrgico de resonancia a ",
+            "Atténuation résonance nasale/sourde à ",
+            "Kastige Resonanz gedämpft bei ",
+            "Taglio chirurgico di risonanza a ")
+            + juce::String(static_cast<int>(mudHz)) + " Hz");
     }
     else if (prof.nasalDb > 2.2f)
     {
@@ -1536,8 +2038,14 @@ void compensateForVoice(const VocalProfile& prof,
         changes[pid::eqMidFreq] = nasHz;
         changes[pid::eqMidQ] = 1.9f;
         changes[pid::eqMidGain] = -2.2f;
-        notes.push_back(voxcraft::u8(isPt ? "Suavizado pico nasal aos " : "Tamed nasal resonance @ ")
-                        + juce::String(static_cast<int>(nasHz)) + " Hz");
+        notes.push_back(localizedReply(lang,
+            "Suavizado pico nasal aos ",
+            "Tamed nasal resonance @ ",
+            "Suavizado pico nasal a ",
+            "Pic nasal adouci à ",
+            "Nasale Resonanz geglättet bei ",
+            "Picco nasale attenuato a ")
+            + juce::String(static_cast<int>(nasHz)) + " Hz");
     }
     else if (prof.harshDb > 1.8f)
     {
@@ -1546,8 +2054,14 @@ void compensateForVoice(const VocalProfile& prof,
         changes[pid::eqMidFreq] = harshHz;
         changes[pid::eqMidQ] = 1.8f;
         changes[pid::eqMidGain] = -2.0f;
-        notes.push_back(voxcraft::u8(isPt ? "Alisada dureza vocal aos " : "Smoothed harsh resonance @ ")
-                        + juce::String(static_cast<int>(harshHz)) + " Hz");
+        notes.push_back(localizedReply(lang,
+            "Alisada dureza vocal aos ",
+            "Smoothed harsh resonance @ ",
+            "Suavizada dureza vocal a ",
+            "Dureté vocale adoucie à ",
+            "Schärfe geglättet bei ",
+            "Durezza vocale ammorbidita a ")
+            + juce::String(static_cast<int>(harshHz)) + " Hz");
     }
 
     if (prof.presenceDb < -6.0f && prof.airDb < -11.0f)
@@ -1555,7 +2069,13 @@ void compensateForVoice(const VocalProfile& prof,
         changes[pid::toneOn] = 1.0f;
         bump(pid::eqHighGain, 1.8f);
         bump(pid::eqAir, 14.0f);
-        notes.push_back(voxcraft::u8(isPt ? "Brilho de compensa\xc3\xa7\xc3\xa3o para voz escura" : "Added air & presence to open dark mic"));
+        notes.push_back(localizedReply(lang,
+            "Brilho de compensação para voz escura",
+            "Added air & presence to open dark mic",
+            "Brillo compensado para voz oscura",
+            "Air et présence ajoutés pour ouvrir la voix",
+            "Mehr Brillanz und Luft für dunkle Aufnahme",
+            "Aggiunta brillantezza e aria per voce scura"));
     }
 
     if (prof.dynamicSpreadDb > 6.5f || prof.crestFactorDb > 14.0f)
@@ -1570,7 +2090,13 @@ void compensateForVoice(const VocalProfile& prof,
         changes[pid::cleanupOn] = 1.0f;
         changes[pid::gateThreshold] = std::clamp(prof.noiseFloorDb + 6.5f, -72.0f, -20.0f);
         bump(pid::gateAmount, 22.0f);
-        notes.push_back(voxcraft::u8(isPt ? "Gate calibrado acima do ru\xc3\xad" "do da sala" : "Gate tuned just above your room noise floor"));
+        notes.push_back(localizedReply(lang,
+            "Gate calibrado acima do ruído da sala",
+            "Gate tuned just above your room noise floor",
+            "Puerta de ruido calibrada sobre el ruido de sala",
+            "Gate calibré au-dessus du bruit de fond",
+            "Noise-Gate knapp über dem Raumrauschen kalibriert",
+            "Gate calibrato sopra il rumore di fondo"));
     }
 }
 
@@ -1580,237 +2106,429 @@ bool applyIncrementalTweaks(const juce::String& norm,
                             const std::function<void(const char*, float)>& deltaP,
                             const VocalProfile& profile,
                             std::vector<juce::String>& notes,
-                            bool isPt)
+                            PromptLang lang,
+                            bool matchedFull)
 {
+    juce::ignoreUnused(matchedFull);
     bool any = false;
 
-    // Explicit Live / Studio Mode Switch ONLY if user asks!
-    if (hitAny(norm, { "modo live", "live mode", "modo direto", "baixa latencia" }))
+    // Intensity adverb scalar across all 6 languages
+    float intensity = 1.0f;
+    if (hitAny(norm, { "um pouco", "pouco", "pouquinho", "leve", "sutil", "subtle", "slightly", "a bit", "a little",
+                       "un poco", "ligero", "un peu", "leger", "etwas", "ein bisschen", "un po", "leggero" }))
+        intensity = 0.55f;
+    else if (hitAny(norm, { "muito", "bastante", "extremo", "super", "way more", "a lot", "much more", "heavy",
+                            "extreme", "mucho", "beaucoup", "tres", "sehr", "viel", "molto", "estremo" }))
+        intensity = 1.55f;
+
+    auto scaledDelta = [&](const char* pidName, float baseDelta)
     {
-        setP(pid::tuneMode, 0.0f);
-        notes.push_back(voxcraft::u8(isPt ? "Motor alterado para LIVE (baixa lat\xc3\xaancia)" : "Switched Tune engine to LIVE low-latency"));
-        any = true;
-    }
-    else if (hitAny(norm, { "modo studio", "studio mode", "alta qualidade", "maxima qualidade" }))
+        deltaP(pidName, baseDelta * intensity);
+    };
+
+    // Diagnostic Auto-Fix ("melhora a minha voz" / "fix my vocal" / "auto mix")
+    if (hitAny(norm, { "melhora a minha voz", "melhorar a minha voz", "melhora voz", "corrige a minha voz", "corrigir voz",
+                       "fix my vocal", "fix my voice", "fix vocal", "improve my voice", "auto mix",
+                       "mejora mi voz", "corrige mi voz", "ameliorer ma voix", "corriger ma voix",
+                       "stimme verbessern", "migliora la mia voce", "sistema voce" }))
     {
-        setP(pid::tuneMode, 1.0f);
-        notes.push_back(voxcraft::u8(isPt ? "Motor alterado para STUDIO HQ (qualidade m\xc3\xa1xima)" : "Switched Tune engine to STUDIO HQ"));
+        setP(pid::cleanupOn, 1.0f);
+        setP(pid::toneOn, 1.0f);
+        setP(pid::dynamicsOn, 1.0f);
+        if (profile.hasSignal)
+        {
+            if (profile.sibilanceDb > -4.5f)
+            {
+                setP(pid::deesserFocus, std::clamp(profile.sibilancePeakHz, 4200.0f, 10000.0f));
+                scaledDelta(pid::deesserAmount, 16.0f);
+            }
+            if (profile.lowBoomDb > 4.0f)
+            {
+                scaledDelta(pid::eqLowCut, 20.0f);
+                scaledDelta(pid::eqLowGain, -1.8f);
+            }
+            if (profile.presenceDb < -5.0f)
+            {
+                scaledDelta(pid::eqHighGain, 1.8f);
+                scaledDelta(pid::eqAir, 12.0f);
+            }
+            scaledDelta(pid::compAmount, 10.0f);
+            scaledDelta(pid::glueAmount, 8.0f);
+        }
+        else
+        {
+            scaledDelta(pid::deesserAmount, 12.0f);
+            scaledDelta(pid::eqAir, 10.0f);
+            scaledDelta(pid::compAmount, 10.0f);
+            scaledDelta(pid::glueAmount, 8.0f);
+        }
+        notes.push_back(localizedReply(lang,
+            "Auto-Mix diagnóstico aplicado: limpeza, controlo dinâmico e brilho otimizados",
+            "Diagnostic Auto-Fix applied: cleaned resonance, tightened dynamics & balanced air",
+            "Auto-Mix diagnóstico aplicado: limpieza, dinámica y brillo optimizados",
+            "Auto-Mix diagnostique appliqué : nettoyage, dynamique et brillance optimisés",
+            "Diagnose-Auto-Mix angewendet: Resonanzen bereinigt und Präsenz ausbalanciert",
+            "Auto-Mix diagnostico applicato: pulizia, dinamica e brillantezza bilanciate"));
         any = true;
     }
 
-    // Spatial Single-Ear / Panning ("só de um lado do ouvido", "left ear", "right ear", "centrar")
-    if (hitAny(norm, { "ouvido esquerdo", "lado esquerdo", "so na esquerda", "so esquerdo", "left ear", "left only", "hard left", "pan left" }))
+    // Explicit Live / Studio Mode Switch ONLY if user asks
+    if (hitAny(norm, { "modo live", "live mode", "modo direto", "baixa latencia", "low latency", "baja latencia", "basse latence", "niedrige latenz", "bassa latenza" }))
     {
-        setP(pid::globalPan, -100.0f);
-        notes.push_back(voxcraft::u8(isPt ? "Pan posicionado 100% no ouvido esquerdo" : "Panned 100% to Left Ear only"));
+        setP(pid::tuneMode, 0.0f);
+        notes.push_back(localizedReply(lang,
+            "Motor alterado para LIVE (baixa latência)", "Switched Tune engine to LIVE low-latency",
+            "Motor cambiado a LIVE (baja latencia)", "Moteur basculé sur LIVE (basse latence)",
+            "Engine auf LIVE (niedrige Latenz) umgestellt", "Motore impostato su LIVE (bassa latenza)"));
         any = true;
     }
-    else if (hitAny(norm, { "ouvido direito", "lado direito", "so na direita", "so direito", "right ear", "right only", "hard right", "pan right" }))
+    else if (hitAny(norm, { "modo studio", "studio mode", "alta qualidade", "maxima qualidade", "alta calidad", "haute qualite", "hohe qualitat", "alta qualita" }))
+    {
+        setP(pid::tuneMode, 1.0f);
+        notes.push_back(localizedReply(lang,
+            "Motor alterado para STUDIO HQ (qualidade máxima)", "Switched Tune engine to STUDIO HQ",
+            "Motor cambiado a STUDIO HQ (máxima calidad)", "Moteur basculé sur STUDIO HQ (haute qualité)",
+            "Engine auf STUDIO HQ (höchste Qualität) umgestellt", "Motore impostato su STUDIO HQ (alta qualità)"));
+        any = true;
+    }
+
+    // Spatial Single-Ear / Panning across languages
+    if (hitAny(norm, { "ouvido esquerdo", "lado esquerdo", "so na esquerda", "so esquerdo", "left ear", "left only", "hard left", "pan left",
+                       "oido izquierdo", "lado izquierdo", "oreille gauche", "cote gauche", "linkes ohr", "links pan", "orecchio sinistro", "solo sinistra" }))
+    {
+        setP(pid::globalPan, -100.0f);
+        notes.push_back(localizedReply(lang,
+            "Pan posicionado 100% no ouvido esquerdo", "Panned 100% to Left Ear only",
+            "Paneo colocado 100% al oído izquierdo", "Pan positionné à 100% à gauche",
+            "Panorama 100% auf das linke Ohr gelegt", "Pan impostato al 100% sull'orecchio sinistro"));
+        any = true;
+    }
+    else if (hitAny(norm, { "ouvido direito", "lado direito", "so na direita", "so direito", "right ear", "right only", "hard right", "pan right",
+                            "oido derecho", "lado derecho", "oreille droite", "cote droit", "rechtes ohr", "rechts pan", "orecchio destro", "solo destra" }))
     {
         setP(pid::globalPan, 100.0f);
-        notes.push_back(voxcraft::u8(isPt ? "Pan posicionado 100% no ouvido direito" : "Panned 100% to Right Ear only"));
+        notes.push_back(localizedReply(lang,
+            "Pan posicionado 100% no ouvido direito", "Panned 100% to Right Ear only",
+            "Paneo colocado 100% al oído derecho", "Pan positionné à 100% à droite",
+            "Panorama 100% auf das rechte Ohr gelegt", "Pan impostato al 100% sull'orecchio destro"));
         any = true;
     }
     else if (hitAny(norm, { "um pouco esquerda", "pocket esquerdo", "pan 70 left", "left pocket" }))
     {
         setP(pid::globalPan, -75.0f);
-        notes.push_back(voxcraft::u8(isPt ? "Pan posicionado no lado esquerdo (-75%)" : "Panned to Left pocket (-75%)"));
+        notes.push_back(localizedReply(lang,
+            "Pan posicionado no lado esquerdo (-75%)", "Panned to Left pocket (-75%)",
+            "Paneo al lado izquierdo (-75%)", "Pan côté gauche (-75%)", "Leicht links gepannt (-75%)", "Pan a sinistra (-75%)"));
         any = true;
     }
     else if (hitAny(norm, { "um pouco direita", "pocket direito", "pan 70 right", "right pocket" }))
     {
         setP(pid::globalPan, 75.0f);
-        notes.push_back(voxcraft::u8(isPt ? "Pan posicionado no lado direito (+75%)" : "Panned to Right pocket (+75%)"));
+        notes.push_back(localizedReply(lang,
+            "Pan posicionado no lado direito (+75%)", "Panned to Right pocket (+75%)",
+            "Paneo al lado derecho (+75%)", "Pan côté droit (+75%)", "Leicht rechts gepannt (+75%)", "Pan a destra (+75%)"));
         any = true;
     }
-    else if (hitAny(norm, { "centrar", "no centro", "center pan", "centra" }))
+    else if (hitAny(norm, { "centrar", "no centro", "center pan", "centra", "al centro", "centrer", "zentrieren", "centrare" }))
     {
         setP(pid::globalPan, 0.0f);
-        notes.push_back(voxcraft::u8(isPt ? "Voz centrada (Pan C)" : "Centered vocal pan"));
+        notes.push_back(localizedReply(lang,
+            "Voz centrada (Pan C)", "Centered vocal pan",
+            "Voz centrada (Pan C)", "Voix centrée (Pan C)", "Stimme zentriert (Pan C)", "Voce centrata (Pan C)"));
         any = true;
     }
 
     // Sibilance / Harshness fixes
-    if (hitAny(norm, { "less harsh", "too harsh", "s's hurt", "sibilance", "sibilancia", "menos sibilancia", "muito estridente", "meno s", "suavizar agudos", "tira esses", "ess" }))
+    if (hitAny(norm, { "less harsh", "too harsh", "s's hurt", "sibilance", "sibilancia", "menos sibilancia", "muito estridente",
+                       "menos s", "suavizar agudos", "tira esses", "ess", "demasiada s", "moins sifflant", "weniger zischen", "meno sibilante" }))
     {
         setP(pid::cleanupOn, 1.0f);
-        deltaP(pid::deesserAmount, 22.0f);
+        scaledDelta(pid::deesserAmount, 22.0f);
         if (profile.hasSignal && profile.sibilancePeakHz > 4200.0f)
             setP(pid::deesserFocus, profile.sibilancePeakHz);
-        deltaP(pid::eqAir, -12.0f);
-        deltaP(pid::eqHighGain, -1.2f);
-        notes.push_back(voxcraft::u8(isPt ? "Reduzida a sibil\xc3\xa2ncia e dureza nos agudos" : "Softened sibilance and harsh highs"));
+        scaledDelta(pid::eqAir, -12.0f);
+        scaledDelta(pid::eqHighGain, -1.2f);
+        notes.push_back(localizedReply(lang,
+            "Reduzida a sibilância e dureza nos agudos", "Softened sibilance and harsh highs",
+            "Reducida la sibilancia y dureza en agudos", "Sibilance et aigus durs adoucis",
+            "Zischlaute und scharfe Höhen geglättet", "Ridotte sibilanti e asprezze sulle alte"));
         any = true;
     }
 
     // Brightness / Air / Presence
-    if (hitAny(norm, { "mais brilho", "mais ar", "mais presenca", "brighter", "more air", "more presence", "muito escuro", "too dark", "muffled", "abafado" }))
+    if (hitAny(norm, { "mais brilho", "mais ar", "mais presenca", "brighter", "more air", "more presence", "muito escuro",
+                       "too dark", "muffled", "abafado", "mas brillo", "mas aire", "plus de brillance", "plus d'air",
+                       "mehr glanz", "mehr prasenz", "piu brillante", "piu aria" }))
     {
         setP(pid::toneOn, 1.0f);
-        deltaP(pid::eqHighGain, 1.8f);
-        deltaP(pid::eqAir, 14.0f);
-        deltaP(pid::exciterAmount, 10.0f);
-        notes.push_back(voxcraft::u8(isPt ? "Mais brilho e ar nos agudos" : "Added bright presence and air"));
+        scaledDelta(pid::eqHighGain, 1.8f);
+        scaledDelta(pid::eqAir, 14.0f);
+        scaledDelta(pid::exciterAmount, 10.0f);
+        notes.push_back(localizedReply(lang,
+            "Mais brilho e ar nos agudos", "Added bright presence and air",
+            "Más brillo y aire en agudos", "Plus de brillance et d'air ajoutés",
+            "Mehr Brillanz und Luft hinzugefügt", "Aggiunta brillantezza e aria"));
         any = true;
     }
 
     // Mud / Boominess cuts
-    if (hitAny(norm, { "menos graves", "tira graves", "muddy", "boomy", "lama", "muito grave", "less bass", "less mud", "less low" }))
+    if (hitAny(norm, { "menos graves", "tira graves", "muddy", "boomy", "lama", "muito grave", "less bass", "less mud", "less low",
+                       "menos bajos", "moins de graves", "weniger bass", "meno bassi" }))
     {
         setP(pid::toneOn, 1.0f);
-        deltaP(pid::eqLowCut, 24.0f);
-        deltaP(pid::eqLowGain, -2.5f);
-        notes.push_back(voxcraft::u8(isPt ? "Limpos os graves e m\xc3\xa9" "dios-graves em excesso" : "Cut low-end rumble and mud"));
+        scaledDelta(pid::eqLowCut, 24.0f);
+        scaledDelta(pid::eqLowGain, -2.5f);
+        notes.push_back(localizedReply(lang,
+            "Limpos os graves e médios-graves em excesso", "Cut low-end rumble and mud",
+            "Limpiados graves y medios-graves excesivos", "Graves et bas-médiums nettoyés",
+            "Überschüssigen Bass und Mulm reduziert", "Puliti i bassi e medio-bassi in eccesso"));
         any = true;
     }
 
     // Warmth
-    if (hitAny(norm, { "mais quente", "warmer", "more warmth", "mais corpo", "thin voice", "voz fina" }))
+    if (hitAny(norm, { "mais quente", "warmer", "more warmth", "mais corpo", "thin voice", "voz fina",
+                       "mas calido", "plus chaud", "plus de corps", "warmer machen", "piu calda", "piu corpo" }))
     {
         setP(pid::toneOn, 1.0f);
         setP(pid::dynamicsOn, 1.0f);
-        deltaP(pid::eqLowGain, 2.0f);
-        deltaP(pid::tapeAmount, 14.0f);
-        notes.push_back(voxcraft::u8(isPt ? "Adicionado calor e corpo anal\xc3\xb3gico" : "Added low-mid body and tape warmth"));
+        scaledDelta(pid::eqLowGain, 2.0f);
+        scaledDelta(pid::tapeAmount, 14.0f);
+        notes.push_back(localizedReply(lang,
+            "Adicionado calor e corpo analógico", "Added low-mid body and tape warmth",
+            "Añadido cuerpo y calidez analógica", "Chaleur et corps analogiques ajoutés",
+            "Analoge Wärme und Fülle hinzugefügt", "Aggiunto calore e corpo analogico"));
         any = true;
     }
 
     // Breaths / Room noise
-    if (hitAny(norm, { "breaths", "respiracao", "respiracoes", "noise", "ruido", "eco da sala", "room noise", "tira o ruido" }))
+    if (hitAny(norm, { "breaths", "respiracao", "respiracoes", "noise", "ruido", "eco da sala", "room noise", "tira o ruido",
+                       "respiracion", "souffle", "atemgerausche", "rauschen", "respiro", "rumore" }))
     {
         setP(pid::cleanupOn, 1.0f);
-        deltaP(pid::gateThreshold, 8.0f);
-        deltaP(pid::gateAmount, 22.0f);
-        notes.push_back(voxcraft::u8(isPt ? "Gate ajustado para cortar ru\xc3\xad" "do e respira\xc3\xa7\xc3\xb5" "es" : "Raised gate to clean breaths and room noise"));
+        scaledDelta(pid::gateThreshold, 8.0f);
+        scaledDelta(pid::gateAmount, 22.0f);
+        notes.push_back(localizedReply(lang,
+            "Gate ajustado para cortar ruído e respirações", "Raised gate to clean breaths and room noise",
+            "Puerta ajustada para limpiar ruido y respiraciones", "Gate relevé pour couper bruits et souffles",
+            "Noise-Gate gegen Atemgeräusche und Rauschen erhöht", "Gate regolato per pulire respiri e rumore"));
         any = true;
     }
 
-    // Reverb adjustments
-    if (hitAny(norm, { "sem reverb", "seco", "completely dry", "no reverb", "tira o reverb" }))
+    // Reverb & Delay adjustments
+    if (hitAny(norm, { "sem reverb", "seco", "completely dry", "no reverb", "tira o reverb", "sin reverb", "sans reverb", "ohne hall", "senza riverbero" }))
     {
         setP(pid::reverbMix, 0.0f);
         setP(pid::delayOn, 0.0f);
-        notes.push_back(voxcraft::u8(isPt ? "Voz seca (reverb e delay desligados)" : "Dry vocal with reverb & delay off"));
+        notes.push_back(localizedReply(lang,
+            "Voz seca (reverb e delay desligados)", "Dry vocal with reverb & delay off",
+            "Voz seca (reverb y delay apagados)", "Voix sèche (reverb et delay coupés)",
+            "Trockene Stimme (Hall & Delay aus)", "Voce asciutta (riverbero e delay spenti)"));
         any = true;
     }
-    else if (hitAny(norm, { "menos reverb", "less reverb", "muito reverb", "too wet", "too much reverb" }))
+    else if (hitAny(norm, { "menos reverb", "less reverb", "muito reverb", "too wet", "too much reverb",
+                            "menos eco", "moins de reverb", "weniger hall", "meno riverbero" }))
     {
         setP(pid::spaceOn, 1.0f);
-        deltaP(pid::reverbMix, -10.0f);
-        deltaP(pid::spaceDuck, 15.0f);
-        notes.push_back(voxcraft::u8(isPt ? "Reverb reduzido com mais ducking para clareza" : "Pulled back reverb mix for tighter focus"));
+        scaledDelta(pid::reverbMix, -10.0f);
+        scaledDelta(pid::spaceDuck, 15.0f);
+        notes.push_back(localizedReply(lang,
+            "Reverb reduzido com mais ducking para clareza", "Pulled back reverb mix for tighter focus",
+            "Reverb reducida con mayor ducking para claridad", "Reverb réduite avec plus de ducking",
+            "Hallanteil für mehr Klarheit reduziert", "Riverbero ridotto con più ducking per chiarezza"));
         any = true;
     }
-    else if (hitAny(norm, { "mais reverb", "mais eco", "more reverb", "more space", "more echo", "more delay" }))
+    else if (hitAny(norm, { "mais reverb", "mais eco", "more reverb", "more space", "more echo", "more delay",
+                            "mas reverb", "mas eco", "plus de reverb", "mehr hall", "piu riverbero", "piu eco" }))
     {
         setP(pid::spaceOn, 1.0f);
-        deltaP(pid::reverbMix, 9.0f);
+        scaledDelta(pid::reverbMix, 9.0f);
         setP(pid::delayOn, 1.0f);
-        deltaP(pid::delayMix, 6.0f);
-        notes.push_back(voxcraft::u8(isPt ? "Mais reverb e ambi\xc3\xaancia espacial" : "Expanded reverb and stereo delay space"));
+        scaledDelta(pid::delayMix, 6.0f);
+        notes.push_back(localizedReply(lang,
+            "Mais reverb e ambiência espacial", "Expanded reverb and stereo delay space",
+            "Más reverb y espacio estéreo", "Plus de reverb et de délai stéréo",
+            "Mehr Hall und Stereo-Delay-Raum", "Più riverbero e profondità stereo"));
+        any = true;
+    }
+
+    // Specific Delay Sync divisions ("delay 1/8", "delay 1/4", "1/16", "dotted", "slapback")
+    if (hitAny(norm, { "delay 1/16", "1/16 delay", "delay 1/8 dotted", "1/8 dotted", "delay pontuado", "delay 1/8", "1/8 delay",
+                       "delay 1/4 dotted", "1/4 dotted", "delay 1/4", "1/4 delay", "delay 1/2", "1/2 delay", "slapback", "slap delay" }))
+    {
+        setP(pid::spaceOn, 1.0f);
+        setP(pid::delayOn, 1.0f);
+        int divIdx = 6; // 1/8
+        const char* divName = "1/8";
+        if      (hitAny(norm, { "1/8 dotted", "1/8d" }))              { divIdx = 7;  divName = "1/8D"; }
+        else if (hitAny(norm, { "1/4 dotted", "1/4d", "pontuado" }))  { divIdx = 4;  divName = "1/4D"; }
+        else if (hitAny(norm, { "1/16" }))                            { divIdx = 9;  divName = "1/16"; }
+        else if (hitAny(norm, { "1/8" }))                             { divIdx = 6;  divName = "1/8"; }
+        else if (hitAny(norm, { "1/4" }))                             { divIdx = 3;  divName = "1/4"; }
+        else if (hitAny(norm, { "1/2" }))                             { divIdx = 1;  divName = "1/2"; }
+        else if (hitAny(norm, { "slap" }))                            { divIdx = 11; divName = "Slap"; }
+
+        setP(pid::delaySyncDiv, static_cast<float>(divIdx));
+        if (currentVal(pid::delayMix) < 6.0f)
+            setP(pid::delayMix, 16.0f);
+        notes.push_back(localizedReply(lang,
+            "Delay sincronizado ajustado para ", "Synced stereo Delay set to ",
+            "Delay sincronizado ajustado a ", "Delay synchronisé réglé sur ",
+            "Tempo-Delay eingestellt auf ", "Delay sincronizzato su ")
+            + juce::String(divName));
         any = true;
     }
 
     // Natural Auto-Tune / Formant strength
-    if (hitAny(norm, { "mais autotune", "mais auto-tune", "hard tune", "harder tune", "more tune", "afina mais", "mais afinado" }))
+    if (hitAny(norm, { "mais autotune", "mais auto-tune", "hard tune", "harder tune", "more tune", "afina mais", "mais afinado",
+                       "mas autotune", "afinar mas", "plus d'autotune", "mehr autotune", "piu autotune" }))
     {
         setP(pid::tuneOn, 1.0f);
-        deltaP(pid::tuneRetuneSpeed, 28.0f);
-        deltaP(pid::tuneHumanize, -18.0f);
-        deltaP(pid::tuneFlexTune, -14.0f);
-        deltaP(pid::tuneAmount, 12.0f);
-        notes.push_back(voxcraft::u8(isPt ? "Afina\xc3\xa7\xc3\xa3o refor\xc3\xa7" "ada" : "Increased pitch retune speed"));
+        scaledDelta(pid::tuneRetuneSpeed, 28.0f);
+        scaledDelta(pid::tuneHumanize, -18.0f);
+        scaledDelta(pid::tuneFlexTune, -14.0f);
+        scaledDelta(pid::tuneAmount, 12.0f);
+        notes.push_back(localizedReply(lang,
+            "Afinação reforçada", "Increased pitch retune speed",
+            "Afinación más intensa", "Correction tonale renforcée",
+            "Stärkere Tonhöhenkorrektur aktiviert", "Intonazione rafforzata"));
         any = true;
     }
-    else if (hitAny(norm, { "menos autotune", "menos auto-tune", "mais natural", "natural tune", "less tune", "soft tune", "tira autotune", "menos robotico" }))
+    else if (hitAny(norm, { "menos autotune", "menos auto-tune", "mais natural", "natural tune", "less tune", "soft tune",
+                            "tira autotune", "menos robotico", "menos robótico", "mas natural", "moins robotique", "weniger autotune", "meno robotico" }))
     {
         setP(pid::tuneOn, 1.0f);
-        deltaP(pid::tuneRetuneSpeed, -24.0f);
-        deltaP(pid::tuneHumanize, 22.0f);
-        deltaP(pid::tuneFlexTune, 18.0f);
-        deltaP(pid::tuneVibrato, 18.0f);
-        notes.push_back(voxcraft::u8(isPt ? "Afina\xc3\xa7\xc3\xa3o mais humana, suave e org\xc3\xa2nica" : "Softened pitch correction with Humanize & Flex-Tune"));
+        scaledDelta(pid::tuneRetuneSpeed, -24.0f);
+        scaledDelta(pid::tuneHumanize, 22.0f);
+        scaledDelta(pid::tuneFlexTune, 18.0f);
+        scaledDelta(pid::tuneVibrato, 18.0f);
+        notes.push_back(localizedReply(lang,
+            "Afinação mais humana, suave e orgânica", "Softened pitch correction with Humanize & Flex-Tune",
+            "Afinación más humana, suave y orgánica", "Correction plus humaine et organique",
+            "Natürlichere Tonkorrektur mit Humanize & Flex-Tune", "Correzione vocale più naturale e organica"));
         any = true;
     }
 
     if (hitAny(norm, { "mais humano", "humanize", "flex tune", "mais vibrato", "preserve vibrato" }))
     {
         setP(pid::tuneOn, 1.0f);
-        deltaP(pid::tuneHumanize, 24.0f);
-        deltaP(pid::tuneFlexTune, 20.0f);
-        deltaP(pid::tuneVibrato, 20.0f);
-        notes.push_back(voxcraft::u8(isPt ? "Humanize, Flex-Tune e Vibrato natural refor\xc3\xa7" "ados" : "Boosted Humanize, Flex-Tune & Natural Vibrato"));
+        scaledDelta(pid::tuneHumanize, 24.0f);
+        scaledDelta(pid::tuneFlexTune, 20.0f);
+        scaledDelta(pid::tuneVibrato, 20.0f);
+        notes.push_back(localizedReply(lang,
+            "Humanize, Flex-Tune e Vibrato natural reforçados", "Boosted Humanize, Flex-Tune & Natural Vibrato",
+            "Humanize, Flex-Tune y Vibrato natural reforzados", "Humanize, Flex-Tune et Vibrato renforcés",
+            "Humanize, Flex-Tune & Vibrato verstärkt", "Humanize, Flex-Tune e Vibrato rafforzati"));
         any = true;
     }
 
-    if (hitAny(norm, { "voz mais grossa", "formant baixo", "deep formant", "deeper voice", "menos esquilo" }))
+    if (hitAny(norm, { "voz mais grossa", "formant baixo", "deep formant", "deeper voice", "menos esquilo", "voz mas grave", "voix plus grave" }))
     {
         setP(pid::tuneOn, 1.0f);
-        deltaP(pid::tuneFormant, -2.5f);
-        notes.push_back(voxcraft::u8(isPt ? "Formante ajustado para voz mais grave (-2.5 st)" : "Lowered vocal formant for deeper chest tone"));
+        scaledDelta(pid::tuneFormant, -2.5f);
+        notes.push_back(localizedReply(lang,
+            "Formante ajustado para voz mais grave", "Lowered vocal formant for deeper chest tone",
+            "Formante ajustado a voz más grave", "Formant abaissé pour voix plus grave",
+            "Formant für tiefere Stimme abgesenkt", "Formante abbassata per tono più profondo"));
         any = true;
     }
-    else if (hitAny(norm, { "voz mais fina", "formant alto", "higher formant", "brighter formant" }))
+    else if (hitAny(norm, { "voz mais fina", "formant alto", "higher formant", "brighter formant", "voz mas aguda" }))
     {
         setP(pid::tuneOn, 1.0f);
-        deltaP(pid::tuneFormant, 2.0f);
-        notes.push_back(voxcraft::u8(isPt ? "Formante elevado (+2.0 st)" : "Raised vocal formant (+2.0 st)"));
+        scaledDelta(pid::tuneFormant, 2.0f);
+        notes.push_back(localizedReply(lang,
+            "Formante elevado para brilho leve", "Raised vocal formant (+2.0 st)",
+            "Formante elevado", "Formant rehaussé", "Formant angehoben (+2.0 st)", "Formante alzata (+2.0 st)"));
+        any = true;
+    }
+
+    // Octave Bend layers (-1 Oct / +1 Oct / Off)
+    if (hitAny(norm, { "-1 octave", "-1 oct", "oitava abaixo", "octave down", "deep octave", "octava abajo", "octave inferieure" }))
+    {
+        setP(pid::tuneOn, 1.0f);
+        setP(pid::tuneBendOctave, 0.0f); // -1 Oct
+        setP(pid::tuneBendMix, 28.0f);
+        setP(pid::tuneBendFormant, -3.0f);
+        notes.push_back(localizedReply(lang,
+            "Camada harmónica -1 Oitava ativada no Bend", "Activated -1 Octave deep harmony layer",
+            "Activada capa armónica -1 Octava", "Couche harmonique -1 Octave activée",
+            "Tiefe -1 Oktav-Schicht aktiviert", "Attivato strato armonico -1 Ottava"));
+        any = true;
+    }
+    else if (hitAny(norm, { "+1 octave", "+1 oct", "oitava acima", "octave up", "high octave", "octava arriba", "octave superieure" }))
+    {
+        setP(pid::tuneOn, 1.0f);
+        setP(pid::tuneBendOctave, 2.0f); // +1 Oct
+        setP(pid::tuneBendMix, 24.0f);
+        setP(pid::tuneBendFormant, 2.0f);
+        notes.push_back(localizedReply(lang,
+            "Camada harmónica +1 Oitava ativada no Bend", "Activated +1 Octave sparkle layer",
+            "Activada capa armónica +1 Octava", "Couche harmonique +1 Octave activée",
+            "Hohe +1 Oktav-Schicht aktiviert", "Attivato strato armonico +1 Ottava"));
+        any = true;
+    }
+    else if (hitAny(norm, { "sem oitava", "no octave", "tira oitava", "octave off", "sin octava" }))
+    {
+        setP(pid::tuneBendOctave, 1.0f); // Off
+        setP(pid::tuneBendMix, 0.0f);
+        notes.push_back(localizedReply(lang,
+            "Camada de Octave Bend desligada", "Turned Octave Bend layer off",
+            "Capa de octava apagada", "Couche d'octave coupée",
+            "Oktav-Schicht deaktiviert", "Strato ottava disattivato"));
         any = true;
     }
 
     // Compression / Punch / Aggressiveness
-    if (hitAny(norm, { "mais compressao", "mais punch", "mais agressivo", "more punch", "in your face", "consistent", "nivelado" }))
+    if (hitAny(norm, { "mais compressao", "mais punch", "mais agressivo", "more punch", "in your face", "consistent", "nivelado",
+                       "mas compresion", "plus de punch", "mehr druck", "piu compressione" }))
     {
         setP(pid::dynamicsOn, 1.0f);
-        deltaP(pid::compAmount, 16.0f);
-        deltaP(pid::glueAmount, 12.0f);
-        notes.push_back(voxcraft::u8(isPt ? "Compress\xc3\xa3o e presen\xc3\xa7" "a refor\xc3\xa7" "adas" : "Boosted compression & forward punch"));
+        scaledDelta(pid::compAmount, 16.0f);
+        scaledDelta(pid::glueAmount, 12.0f);
+        notes.push_back(localizedReply(lang,
+            "Compressão e presença reforçadas", "Boosted compression & forward punch",
+            "Compresión y pegada reforzadas", "Compression et punch renforcés",
+            "Kompression und Durchsetzungskraft erhöht", "Compressione e punch rafforzati"));
         any = true;
     }
 
-    // Phone / Lo-Fi / Distortion / Chorus / Widener FX toggles
-    if (hitAny(norm, { "phone", "telefone", "radio", "megaphone" }))
+    // FX Rack toggles (Phone, Lo-Fi, Distortion, Widener, Chorus, Phaser, Wobble, Ensemble, Tube Drive)
+    auto setFxSlot = [&](int typeIdx, float amount, const char* ptMsg, const char* enMsg)
     {
+        const bool fxAlreadyActive = (currentVal(pid::fxOn) >= 0.5f) && (currentVal(pid::fx1Type) >= 0.5f);
         setP(pid::fxOn, 1.0f);
-        setP(pid::fx1Type, 10.0f); // Phone
-        setP(pid::fx1Amount, 82.0f);
-        notes.push_back(voxcraft::u8(isPt ? "Efeito de telefone ativado no FX 1" : "Activated crisp Phone band-pass FX"));
-        any = true;
-    }
-    if (hitAny(norm, { "lofi", "lo-fi", "vinyl", "cassette" }))
-    {
-        setP(pid::fxOn, 1.0f);
-        setP(pid::fx1Type, 9.0f); // Lo-Fi Tape
-        setP(pid::fx1Amount, 60.0f);
-        notes.push_back(voxcraft::u8(isPt ? "Textura Lo-Fi Tape ativada no FX 1" : "Activated Lo-Fi Tape FX"));
-        any = true;
-    }
-    if (hitAny(norm, { "distortion", "distorcao", "overdrive", "saturado", "rasgado" }))
-    {
-        setP(pid::fxOn, 1.0f);
-        setP(pid::fx1Type, 6.0f); // Distortion
-        setP(pid::fx1Amount, 42.0f);
-        notes.push_back(voxcraft::u8(isPt ? "Distor\xc3\xa7\xc3\xa3o anal\xc3\xb3gica nivelada no FX 1" : "Activated level-matched Distortion FX"));
-        any = true;
-    }
-    if (hitAny(norm, { "widener", "wider", "mais largo", "estereo" }))
-    {
-        setP(pid::fxOn, 1.0f);
-        if (currentVal(pid::fx1Type) < 0.5f)
+        if (! fxAlreadyActive || static_cast<int>(std::round(currentVal(pid::fx1Type))) == typeIdx)
         {
-            setP(pid::fx1Type, 1.0f);
-            setP(pid::fx1Amount, 36.0f);
+            setP(pid::fx1Type, static_cast<float>(typeIdx));
+            setP(pid::fx1Amount, amount);
         }
         else
         {
-            setP(pid::fx2Type, 1.0f);
-            setP(pid::fx2Amount, 36.0f);
+            setP(pid::fx2Type, static_cast<float>(typeIdx));
+            setP(pid::fx2Amount, amount);
         }
-        notes.push_back(voxcraft::u8(isPt ? "Largura est\xc3\xa9reo alargada (mono-safe)" : "Expanded mono-safe stereo width"));
+        notes.push_back(localizedReply(lang, ptMsg, enMsg));
         any = true;
-    }
+    };
 
-    juce::ignoreUnused(currentVal);
+    if (hitAny(norm, { "phone", "telefone", "telefono", "radio", "megaphone", "megafone" }))
+        setFxSlot(10, 82.0f, "Efeito de telefone ativado no FX", "Activated crisp Phone band-pass FX");
+    if (hitAny(norm, { "lofi", "lo-fi", "vinyl", "cassette" }))
+        setFxSlot(9, 60.0f, "Textura Lo-Fi Tape ativada no FX", "Activated Lo-Fi Tape FX");
+    if (hitAny(norm, { "distortion", "distorcao", "distorsion", "overdrive", "saturado", "rasgado" }))
+        setFxSlot(6, 42.0f, "Distorção analógica nivelada no FX", "Activated level-matched Distortion FX");
+    if (hitAny(norm, { "widener", "wider", "mais largo", "estereo", "estéreo", "mas ancho", "plus large", "breiter", "piu largo" }))
+        setFxSlot(1, 36.0f, "Largura estéreo alargada (mono-safe)", "Expanded mono-safe stereo width");
+    if (hitAny(norm, { "chorus", "coro" }))
+        setFxSlot(2, 42.0f, "Chorus estéreo rico ativado no FX", "Activated lush stereo Chorus FX");
+    if (hitAny(norm, { "phaser", "phase" }))
+        setFxSlot(4, 38.0f, "Phaser analógico ativado no FX", "Activated swirling analog Phaser FX");
+    if (hitAny(norm, { "wobble", "vibrato fx", "tremolo" }))
+        setFxSlot(3, 44.0f, "Textura Wobble analógica ativada no FX", "Activated analog Wobble FX");
+    if (hitAny(norm, { "ensemble", "unison", "super unison" }))
+        setFxSlot(5, 48.0f, "Ensemble multi-vozes ativado no FX", "Activated multi-voice Ensemble FX");
+    if (hitAny(norm, { "tube drive", "valvula", "valvular" }))
+        setFxSlot(8, 44.0f, "Saturação Tube Drive ativada no FX", "Activated warm Tube Drive FX");
+
     return any;
 }
 
@@ -1823,10 +2541,11 @@ AIMixResult LocalMixEngine::process(const juce::String& request,
     AIMixResult res;
     res.success = true;
     res.usedCloud = false;
-    res.providerLabel = "Offline Smart Engine";
+    res.providerLabel = "Offline Smart Engine v4";
 
     const juce::String norm = normalizeAscii(request);
-    const bool isPt = detectPortuguese(norm);
+    const PromptLang lang = detectPromptLanguage(norm);
+    const bool isPt = (lang == PromptLang::Pt);
 
     auto currentVal = [&](const char* paramId) -> float
     {
@@ -1853,27 +2572,131 @@ AIMixResult LocalMixEngine::process(const juce::String& request,
     std::vector<juce::String> notes;
     juce::String matchedDisplayName;
 
-    // Longest-alias-first scan across 40+ curated signature archetypes + genre/role templates
     const auto& db = getArtistDatabase();
-    int bestAliasLen = 0;
-    const ArtistSignature* bestSig = nullptr;
+
+    // Collect distinct exact artist matches ordered by position and alias length
+    struct ArtistHit
+    {
+        const ArtistSignature* sig = nullptr;
+        int start = 0;
+        int end = 0;
+        int len = 0;
+    };
+    std::vector<ArtistHit> exactHits;
 
     for (const auto& sig : db)
     {
+        ArtistHit bestForSig;
         for (const char* alias : sig.aliases)
         {
-            const int len = static_cast<int>(normalizeAscii(alias).trim().length());
-            if (len > bestAliasLen && matchTokenOrPhrase(norm, alias))
+            int s = 0, e = 0;
+            if (findTokenSpan(norm, alias, s, e))
             {
-                bestAliasLen = len;
-                bestSig = &sig;
+                const int len = static_cast<int>(normalizeAscii(alias).trim().length());
+                if (len > bestForSig.len)
+                    bestForSig = { &sig, s, e, len };
             }
         }
+        if (bestForSig.sig != nullptr)
+            exactHits.push_back(bestForSig);
     }
 
-    bool matchedFull = false;
-    if (bestSig != nullptr)
+    // Deduplicate overlapping hits keeping longest match first
+    std::sort(exactHits.begin(), exactHits.end(), [](const ArtistHit& a, const ArtistHit& b)
     {
+        if (a.len != b.len) return a.len > b.len;
+        return a.start < b.start;
+    });
+
+    std::vector<ArtistHit> chosenHits;
+    for (const auto& h : exactHits)
+    {
+        bool overlaps = false;
+        for (const auto& c : chosenHits)
+        {
+            if (c.sig == h.sig || (h.start < c.end && h.end > c.start))
+            {
+                overlaps = true;
+                break;
+            }
+        }
+        if (! overlaps)
+            chosenHits.push_back(h);
+    }
+
+    // Re-order chosenHits by prompt order when doing hybrid blends
+    std::sort(chosenHits.begin(), chosenHits.end(), [](const ArtistHit& a, const ArtistHit& b)
+    {
+        return a.start < b.start;
+    });
+
+    const bool hasBlendCue = hitAny(norm, { "mistura", "fusao", "junta", "blend", "hybrid", "hibrido",
+                                            "mix of", "style of", "com ", " with ", " feat", " ft ", " vs ", " + ", " x ", " e ", " y ", " et ", " und " });
+
+    bool matchedFull = false;
+    if (chosenHits.size() >= 2 && (hasBlendCue || chosenHits.size() == 2))
+    {
+        // Hybrid 2-Artist Blending!
+        const ArtistSignature* sigA = chosenHits[0].sig;
+        const ArtistSignature* sigB = chosenHits[1].sig;
+        matchedFull = true;
+        matchedDisplayName = voxcraft::u8(sigA->displayName) + " x " + voxcraft::u8(sigB->displayName);
+
+        resetToCleanTemplate(setParam);
+        std::map<juce::String, float> mapA = res.parameterChanges;
+        std::map<juce::String, float> mapB = res.parameterChanges;
+        for (const auto& ov : sigA->overrides)
+            if (const auto* s = voxcraft::params::findSpec(ov.first))
+                mapA[ov.first] = voxcraft::params::clampSpecValue(*s, ov.second);
+        for (const auto& ov : sigB->overrides)
+            if (const auto* s = voxcraft::params::findSpec(ov.first))
+                mapB[ov.first] = voxcraft::params::clampSpecValue(*s, ov.second);
+
+        for (const auto& spec : voxcraft::params::getAllSpecs())
+        {
+            const juce::String id(spec.id);
+            if (id == pid::tuneMode || id == pid::autoGain || id == pid::masterBypass)
+                continue;
+
+            const float va = mapA.count(id) ? mapA[id] : spec.defaultVal;
+            const float vb = mapB.count(id) ? mapB[id] : spec.defaultVal;
+            if (spec.kind == voxcraft::params::ParamKind::Float)
+                setParam(spec.id, 0.5f * va + 0.5f * vb);
+            else if (spec.kind == voxcraft::params::ParamKind::Bool)
+                setParam(spec.id, (va >= 0.5f || vb >= 0.5f) ? 1.0f : 0.0f);
+            else
+                setParam(spec.id, (std::abs(mapA[id] - spec.defaultVal) > 1e-4f) ? va : vb);
+        }
+
+        // Preserve both artists' signature FX if distinct
+        const float fxA = mapA.count(pid::fx1Type) ? mapA[pid::fx1Type] : 0.0f;
+        const float fxB = mapB.count(pid::fx1Type) ? mapB[pid::fx1Type] : 0.0f;
+        if (fxA >= 0.5f && fxB >= 0.5f && std::abs(fxA - fxB) > 0.5f)
+        {
+            setParam(pid::fxOn, 1.0f);
+            setParam(pid::fx1Type, fxA);
+            setParam(pid::fx1Amount, mapA[pid::fx1Amount] * 0.85f);
+            setParam(pid::fx2Type, fxB);
+            setParam(pid::fx2Amount, mapB[pid::fx1Amount] * 0.75f);
+        }
+
+        notes.push_back(localizedReply(lang,
+            "Fusão híbrida criada entre ",
+            "Hybrid blend crafted from ",
+            "Fusión híbrida creada entre ",
+            "Fusion hybride créée entre ",
+            "Hybride Mischung erstellt aus ",
+            "Fusione ibrida creata tra ")
+            + matchedDisplayName + ".");
+    }
+    else if (! exactHits.empty())
+    {
+        // Re-pick longest match overall (exactHits is sorted by len descending before deduplication? wait: let's find max len)
+        const ArtistHit* best = &exactHits[0];
+        for (const auto& h : exactHits)
+            if (h.len > best->len) best = &h;
+
+        const ArtistSignature* bestSig = best->sig;
         matchedFull = true;
         matchedDisplayName = voxcraft::u8(bestSig->displayName);
         resetToCleanTemplate(setParam);
@@ -1881,53 +2704,175 @@ AIMixResult LocalMixEngine::process(const juce::String& request,
             setParam(ov.first, ov.second);
         notes.push_back(voxcraft::u8(isPt ? bestSig->replyPt : bestSig->replyEn));
     }
-    else if (hitAny(norm, { "r&b", "rnb", "soul", "warm", "quente", "sedoso", "silky" }) && ! hitAny(norm, { "mais quente", "more warmth" }))
+    else
     {
-        matchedFull = true;
-        matchedDisplayName = "Warm R&B";
-        resetToCleanTemplate(setParam);
-        setParam(pid::tuneScale, 2.0f); setParam(pid::tuneRetuneSpeed, 42.0f);
-        setParam(pid::tuneHumanize, 48.0f); setParam(pid::tuneFlexTune, 34.0f); setParam(pid::tuneVibrato, 66.0f); setParam(pid::tuneAmount, 86.0f);
-        setParam(pid::eqCharacter, 3.0f); setParam(pid::eqLowCut, 84.0f); setParam(pid::eqLowGain, 1.2f);
-        setParam(pid::eqHighGain, 1.6f); setParam(pid::eqAir, 24.0f);
-        setParam(pid::compCharacter, 1.0f); setParam(pid::compAmount, 50.0f); setParam(pid::glueAmount, 34.0f); setParam(pid::tapeAmount, 28.0f);
-        setParam(pid::reverbType, 8.0f); setParam(pid::reverbMix, 21.0f); setParam(pid::reverbTime, 2.1f); setParam(pid::reverbTone, -18.0f);
-        setParam(pid::delayOn, 1.0f); setParam(pid::delaySyncDiv, 3.0f); setParam(pid::delayMix, 12.0f);
-        notes.push_back(voxcraft::u8(isPt ? "Cadeia R&B quente e sedosa com Chamber e calor de fita." : "Silky warm R&B chain with Chamber & Tape sheen."));
+        // Damerau-Levenshtein Fuzzy Alias Fallback for typos ("briant barnes", "travis scot", etc.)
+        const auto words = tokenizeWords(norm);
+        const ArtistSignature* fuzzySig = nullptr;
+        int bestScore = -9999;
+
+        for (const auto& sig : db)
+        {
+            for (const char* alias : sig.aliases)
+            {
+                int s = 0, e = 0, aLen = 0;
+                if (fuzzyMatchAlias(words, alias, s, e, aLen))
+                {
+                    const int score = aLen * 10;
+                    if (score > bestScore)
+                    {
+                        bestScore = score;
+                        fuzzySig = &sig;
+                    }
+                }
+            }
+        }
+
+        if (fuzzySig != nullptr)
+        {
+            matchedFull = true;
+            matchedDisplayName = voxcraft::u8(fuzzySig->displayName);
+            resetToCleanTemplate(setParam);
+            for (const auto& ov : fuzzySig->overrides)
+                setParam(ov.first, ov.second);
+            notes.push_back(localizedReply(lang,
+                "Perfil reconhecido (~): ", "Matched profile (~): ",
+                "Perfil reconocido (~): ", "Profil reconnu (~) : ",
+                "Profil erkannt (~): ", "Profilo riconosciuto (~): ")
+                + voxcraft::u8(isPt ? fuzzySig->replyPt : fuzzySig->replyEn));
+        }
     }
-    else if (hitAny(norm, { "trap", "hip-hop", "hip hop", "rap", "melodic trap" }))
+
+    // Genre / Template Fallbacks when no artist matched
+    if (! matchedFull)
     {
-        matchedFull = true;
-        matchedDisplayName = "Melodic Trap";
-        resetToCleanTemplate(setParam);
-        setParam(pid::tuneScale, 2.0f); setParam(pid::tuneRetuneSpeed, 80.0f);
-        setParam(pid::tuneHumanize, 16.0f); setParam(pid::tuneFlexTune, 12.0f); setParam(pid::tuneVibrato, 28.0f); setParam(pid::tuneAmount, 96.0f);
-        setParam(pid::eqCharacter, 1.0f); setParam(pid::eqLowCut, 100.0f); setParam(pid::eqLowGain, -1.2f);
-        setParam(pid::eqMidFreq, 2500.0f); setParam(pid::eqMidGain, 1.8f); setParam(pid::eqHighGain, 2.2f); setParam(pid::eqAir, 26.0f);
-        setParam(pid::compCharacter, 0.0f); setParam(pid::compAmount, 62.0f); setParam(pid::glueAmount, 36.0f);
-        setParam(pid::reverbType, 2.0f); setParam(pid::reverbMix, 20.0f); setParam(pid::reverbTime, 2.2f); setParam(pid::reverbTone, -18.0f);
-        setParam(pid::delayOn, 1.0f); setParam(pid::delaySyncDiv, 3.0f); setParam(pid::delayMix, 13.0f);
-        notes.push_back(voxcraft::u8(isPt ? "Cadeia Melodic Trap moderna com punch e Dark Hall controlado." : "Modern Melodic Trap chain with crisp punch & Dark Hall."));
-    }
-    else if (hitAny(norm, { "pop", "radio", "mainstream", "moderno", "limpo", "clean" }) && ! hitAny(norm, { "limpa", "clean breaths" }))
-    {
-        matchedFull = true;
-        matchedDisplayName = "Modern Radio Pop";
-        resetToCleanTemplate(setParam);
-        setParam(pid::tuneRetuneSpeed, 34.0f);
-        setParam(pid::tuneHumanize, 52.0f); setParam(pid::tuneFlexTune, 36.0f); setParam(pid::tuneVibrato, 70.0f); setParam(pid::tuneAmount, 84.0f);
-        setParam(pid::eqCharacter, 6.0f); setParam(pid::eqLowCut, 96.0f); setParam(pid::eqHighGain, 2.2f); setParam(pid::eqAir, 32.0f);
-        setParam(pid::compCharacter, 0.0f); setParam(pid::compAmount, 54.0f); setParam(pid::glueAmount, 34.0f);
-        setParam(pid::reverbType, 1.0f); setParam(pid::reverbMix, 17.0f); setParam(pid::reverbTime, 1.6f);
-        setParam(pid::fxOn, 1.0f); setParam(pid::fx1Type, 1.0f); setParam(pid::fx1Amount, 18.0f);
-        notes.push_back(voxcraft::u8(isPt ? "Cadeia Pop moderna de est\xc3\xba" "dio: brilho polido, Short Plate e largura sutil." : "Modern radio-ready Pop chain with Short Plate & air."));
+        if (hitAny(norm, { "drill", "uk drill", "ny drill" }))
+        {
+            matchedFull = true;
+            matchedDisplayName = "UK / NY Drill";
+            resetToCleanTemplate(setParam);
+            setParam(pid::tuneScale, 2.0f); setParam(pid::tuneRetuneSpeed, 62.0f);
+            setParam(pid::tuneHumanize, 24.0f); setParam(pid::tuneFlexTune, 18.0f);
+            setParam(pid::eqCharacter, 1.0f); setParam(pid::eqLowCut, 108.0f); setParam(pid::eqLowGain, -1.6f);
+            setParam(pid::eqMidFreq, 2800.0f); setParam(pid::eqMidGain, 2.4f); setParam(pid::eqHighGain, 2.0f); setParam(pid::eqAir, 24.0f);
+            setParam(pid::compCharacter, 5.0f); setParam(pid::compAmount, 70.0f); setParam(pid::glueAmount, 40.0f);
+            setParam(pid::reverbType, 2.0f); setParam(pid::reverbMix, 15.0f); setParam(pid::reverbTime, 1.4f); setParam(pid::reverbTone, -25.0f);
+            setParam(pid::delayOn, 1.0f); setParam(pid::delaySyncDiv, 7.0f); setParam(pid::delayMix, 14.0f);
+            notes.push_back(localizedReply(lang,
+                "Cadeia Drill agressiva com FET punch, graves limpos e delay 1/8D.",
+                "Aggressive Drill vocal chain with FET punch, tight lows & 1/8D throws."));
+        }
+        else if (hitAny(norm, { "afrobeats", "afropop", "afro ", "amapiano" }))
+        {
+            matchedFull = true;
+            matchedDisplayName = "Afrobeats Bounce";
+            resetToCleanTemplate(setParam);
+            setParam(pid::tuneScale, 2.0f); setParam(pid::tuneRetuneSpeed, 56.0f);
+            setParam(pid::tuneHumanize, 36.0f); setParam(pid::tuneFlexTune, 28.0f);
+            setParam(pid::eqCharacter, 3.0f); setParam(pid::eqLowCut, 88.0f); setParam(pid::eqHighGain, 2.2f); setParam(pid::eqAir, 28.0f);
+            setParam(pid::compCharacter, 2.0f); setParam(pid::compAmount, 52.0f); setParam(pid::glueAmount, 30.0f); setParam(pid::tapeAmount, 22.0f);
+            setParam(pid::reverbType, 1.0f); setParam(pid::reverbMix, 20.0f); setParam(pid::reverbTime, 1.7f);
+            setParam(pid::delayOn, 1.0f); setParam(pid::delaySyncDiv, 7.0f); setParam(pid::delayMix, 18.0f); setParam(pid::delayFeedback, 32.0f);
+            notes.push_back(localizedReply(lang,
+                "Cadeia Afrobeats calorosa e rítmica com Smooth comp e 1/8D groove delay.",
+                "Warm rhythmic Afrobeats vocal with Smooth leveling & 1/8D groove delay."));
+        }
+        else if (hitAny(norm, { "reggaeton", "perreo", "latin urban", "urbano" }))
+        {
+            matchedFull = true;
+            matchedDisplayName = "Latin Reggaeton";
+            resetToCleanTemplate(setParam);
+            setParam(pid::tuneScale, 2.0f); setParam(pid::tuneRetuneSpeed, 66.0f);
+            setParam(pid::tuneHumanize, 26.0f); setParam(pid::tuneFlexTune, 22.0f);
+            setParam(pid::eqCharacter, 1.0f); setParam(pid::eqLowCut, 96.0f); setParam(pid::eqHighGain, 2.4f); setParam(pid::eqAir, 32.0f);
+            setParam(pid::compCharacter, 0.0f); setParam(pid::compAmount, 60.0f); setParam(pid::glueAmount, 36.0f);
+            setParam(pid::reverbType, 5.0f); setParam(pid::reverbMix, 19.0f); setParam(pid::reverbTime, 1.8f);
+            setParam(pid::delayOn, 1.0f); setParam(pid::delaySyncDiv, 6.0f); setParam(pid::delayMix, 15.0f);
+            notes.push_back(localizedReply(lang,
+                "Cadeia Reggaeton moderna com brilho frontal, Plate e 1/8 delay.",
+                "Modern Reggaeton chain with forward punch, Plate reverb & 1/8 throws."));
+        }
+        else if (hitAny(norm, { "podcast", "locucao", "voiceover", "broadcast", "youtube", "asmr" }))
+        {
+            matchedFull = true;
+            matchedDisplayName = "Podcast Broadcast";
+            resetToCleanTemplate(setParam);
+            setParam(pid::tuneOn, 0.0f);
+            setParam(pid::gateThreshold, -50.0f); setParam(pid::gateAmount, 52.0f); setParam(pid::deesserAmount, 38.0f);
+            setParam(pid::eqCharacter, 3.0f); setParam(pid::eqLowCut, 74.0f); setParam(pid::eqLowGain, 2.0f);
+            setParam(pid::eqHighGain, 1.4f); setParam(pid::eqAir, 12.0f);
+            setParam(pid::compCharacter, 2.0f); setParam(pid::compAmount, 56.0f); setParam(pid::glueAmount, 34.0f);
+            setParam(pid::spaceOn, 0.0f); setParam(pid::reverbMix, 0.0f);
+            notes.push_back(localizedReply(lang,
+                "Cadeia Broadcast seca e articulada para voz falada, sem reverb.",
+                "Dry broadcast vocal chain for speech/podcast clarity with zero reverb."));
+        }
+        else if (hitAny(norm, { "r&b", "rnb", "soul", "warm", "quente", "sedoso", "silky" }) && ! hitAny(norm, { "mais quente", "more warmth" }))
+        {
+            matchedFull = true;
+            matchedDisplayName = "Warm R&B";
+            resetToCleanTemplate(setParam);
+            setParam(pid::tuneScale, 2.0f); setParam(pid::tuneRetuneSpeed, 42.0f);
+            setParam(pid::tuneHumanize, 48.0f); setParam(pid::tuneFlexTune, 34.0f); setParam(pid::tuneVibrato, 66.0f); setParam(pid::tuneAmount, 86.0f);
+            setParam(pid::eqCharacter, 3.0f); setParam(pid::eqLowCut, 84.0f); setParam(pid::eqLowGain, 1.2f);
+            setParam(pid::eqHighGain, 1.6f); setParam(pid::eqAir, 24.0f);
+            setParam(pid::compCharacter, 1.0f); setParam(pid::compAmount, 50.0f); setParam(pid::glueAmount, 34.0f); setParam(pid::tapeAmount, 28.0f);
+            setParam(pid::reverbType, 8.0f); setParam(pid::reverbMix, 21.0f); setParam(pid::reverbTime, 2.1f); setParam(pid::reverbTone, -18.0f);
+            setParam(pid::delayOn, 1.0f); setParam(pid::delaySyncDiv, 3.0f); setParam(pid::delayMix, 12.0f);
+            notes.push_back(localizedReply(lang,
+                "Cadeia R&B quente e sedosa com Chamber e calor de fita.",
+                "Silky warm R&B chain with Chamber & Tape sheen.",
+                "Cadena R&B cálida y sedosa con Chamber y calidez de cinta.",
+                "Chaîne R&B chaude et soyeuse avec Chamber et chaleur bande.",
+                "Seidig warme R&B-Kette mit Chamber-Hall und Tape-Sättigung.",
+                "Catena R&B calda e setosa con Chamber e calore analogico."));
+        }
+        else if (hitAny(norm, { "trap", "hip-hop", "hip hop", "rap", "melodic trap" }))
+        {
+            matchedFull = true;
+            matchedDisplayName = "Melodic Trap";
+            resetToCleanTemplate(setParam);
+            setParam(pid::tuneScale, 2.0f); setParam(pid::tuneRetuneSpeed, 80.0f);
+            setParam(pid::tuneHumanize, 16.0f); setParam(pid::tuneFlexTune, 12.0f); setParam(pid::tuneVibrato, 28.0f); setParam(pid::tuneAmount, 96.0f);
+            setParam(pid::eqCharacter, 1.0f); setParam(pid::eqLowCut, 100.0f); setParam(pid::eqLowGain, -1.2f);
+            setParam(pid::eqMidFreq, 2500.0f); setParam(pid::eqMidGain, 1.8f); setParam(pid::eqHighGain, 2.2f); setParam(pid::eqAir, 26.0f);
+            setParam(pid::compCharacter, 0.0f); setParam(pid::compAmount, 62.0f); setParam(pid::glueAmount, 36.0f);
+            setParam(pid::reverbType, 2.0f); setParam(pid::reverbMix, 20.0f); setParam(pid::reverbTime, 2.2f); setParam(pid::reverbTone, -18.0f);
+            setParam(pid::delayOn, 1.0f); setParam(pid::delaySyncDiv, 3.0f); setParam(pid::delayMix, 13.0f);
+            notes.push_back(localizedReply(lang,
+                "Cadeia Melodic Trap moderna com punch e Dark Hall controlado.",
+                "Modern Melodic Trap chain with crisp punch & Dark Hall.",
+                "Cadena Melodic Trap moderna con pegada y Dark Hall.",
+                "Chaîne Trap mélodique moderne avec punch et Dark Hall.",
+                "Moderne Melodic-Trap-Kette mit Punch und Dark Hall.",
+                "Catena Melodic Trap moderna con punch e Dark Hall."));
+        }
+        else if (hitAny(norm, { "pop", "radio", "mainstream", "moderno", "limpo", "clean" }) && ! hitAny(norm, { "limpa", "clean breaths" }))
+        {
+            matchedFull = true;
+            matchedDisplayName = "Modern Radio Pop";
+            resetToCleanTemplate(setParam);
+            setParam(pid::tuneRetuneSpeed, 34.0f);
+            setParam(pid::tuneHumanize, 52.0f); setParam(pid::tuneFlexTune, 36.0f); setParam(pid::tuneVibrato, 70.0f); setParam(pid::tuneAmount, 84.0f);
+            setParam(pid::eqCharacter, 6.0f); setParam(pid::eqLowCut, 96.0f); setParam(pid::eqHighGain, 2.2f); setParam(pid::eqAir, 32.0f);
+            setParam(pid::compCharacter, 0.0f); setParam(pid::compAmount, 54.0f); setParam(pid::glueAmount, 34.0f);
+            setParam(pid::reverbType, 1.0f); setParam(pid::reverbMix, 17.0f); setParam(pid::reverbTime, 1.6f);
+            setParam(pid::fxOn, 1.0f); setParam(pid::fx1Type, 1.0f); setParam(pid::fx1Amount, 18.0f);
+            notes.push_back(localizedReply(lang,
+                "Cadeia Pop moderna de estúdio: brilho polido, Short Plate e largura sutil.",
+                "Modern radio-ready Pop chain with Short Plate & air.",
+                "Cadena Pop de radio moderna con Short Plate y aire.",
+                "Chaîne Pop moderne studio avec Short Plate et brillance.",
+                "Radiotaugliche Pop-Kette mit Short Plate & feiner Breite.",
+                "Catena Pop moderna da studio con Short Plate e aria."));
+        }
     }
 
     if (matchedFull)
-        compensateForVoice(profile, res.parameterChanges, apvts, notes, isPt);
+        compensateForVoice(profile, res.parameterChanges, apvts, notes, lang);
 
-    applyKeyAndScale(norm, profile, matchedFull, setParam, notes, isPt);
-    applyIncrementalTweaks(norm, currentVal, setParam, deltaParam, profile, notes, isPt);
+    applyKeyAndScale(norm, profile, matchedFull, setParam, notes, lang);
+    applyIncrementalTweaks(norm, currentVal, setParam, deltaParam, profile, notes, lang, matchedFull);
 
     // Ensure Master Bypass is off whenever user asks for a mix (unless they explicitly asked to bypass)
     if (! res.parameterChanges.empty() && ! hitAny(norm, { "bypass", "desligar plugin" }))
@@ -1936,11 +2881,19 @@ AIMixResult LocalMixEngine::process(const juce::String& request,
     if (res.parameterChanges.empty())
     {
         matchedFull = true;
-        matchedDisplayName = isPt ? "Mix Pro Adaptado" : "Tailored Pro Mix";
+        matchedDisplayName = localizedReply(lang,
+            "Mix Pro Adaptado", "Tailored Pro Mix",
+            "Mix Pro Adaptado", "Mix Pro Adapté", "Angepasster Pro-Mix", "Mix Pro Adattato");
         resetToCleanTemplate(setParam);
-        compensateForVoice(profile, res.parameterChanges, apvts, notes, isPt);
-        applyKeyAndScale(norm, profile, true, setParam, notes, isPt);
-        notes.push_back(voxcraft::u8(isPt ? "Cadeia vocal profissional calibrada para a tua voz." : "Balanced pro vocal chain tailored to your voice."));
+        compensateForVoice(profile, res.parameterChanges, apvts, notes, lang);
+        applyKeyAndScale(norm, profile, true, setParam, notes, lang);
+        notes.push_back(localizedReply(lang,
+            "Cadeia vocal profissional calibrada para a tua voz.",
+            "Balanced pro vocal chain tailored to your voice.",
+            "Cadena vocal profesional calibrada para tu voz.",
+            "Chaîne vocale professionnelle calibrée pour votre voix.",
+            "Professionelle Gesangskette auf deine Stimme abgestimmt.",
+            "Catena vocale professionale calibrata sulla tua voce."));
     }
 
     // Build temporary preset name
@@ -1960,9 +2913,13 @@ AIMixResult LocalMixEngine::process(const juce::String& request,
 
     if (! profile.hasSignal)
     {
-        reply << (isPt
-            ? voxcraft::u8("\n(Dica: clica em 'Analisar Voz (5s)' e carrega Play para calibrar exatamente ao teu microfone!)")
-            : "\n(Tip: click 'Analyze Voice (5s)' and press Play to calibrate precisely to your voice!)");
+        reply << localizedReply(lang,
+            "\n(Dica: clica em 'Analisar Voz' e carrega Play para calibrar exatamente ao teu microfone!)",
+            "\n(Tip: click 'Analyze Voice' and press Play to calibrate precisely to your voice!)",
+            "\n(Consejo: haz clic en 'Analizar Voz' y pulsa Play para calibrar a tu micrófono!)",
+            "\n(Astuce : cliquez sur 'Analyser Voix' puis Play pour calibrer exactement votre micro !)",
+            "\n(Tipp: Klicke auf 'Stimme analysieren' und Play für exakte Mikrofon-Kalibrierung!)",
+            "\n(Suggerimento: clicca 'Analizza Voce' e Play per calibrare esattamente sul tuo microfono!)");
     }
 
     res.replyText = reply;
@@ -1970,3 +2927,4 @@ AIMixResult LocalMixEngine::process(const juce::String& request,
 }
 
 } // namespace voxcraft::ai
+

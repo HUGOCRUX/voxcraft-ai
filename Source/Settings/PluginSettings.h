@@ -1,13 +1,24 @@
 #pragma once
 
+#include "Localization.h"
 #include <juce_core/juce_core.h>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <mutex>
 #include <utility>
 
 namespace voxcraft::settings
 {
+
+struct AudioSettingsSnapshot
+{
+    bool  studio4xOversampling = true;
+    bool  bypassLoudnessMatch  = false;
+    float referenceA4Hz        = 440.0f;
+    float truePeakCeilingDb    = -1.0f;
+    float targetLufs           = -14.0f;
+};
 
 struct PluginSettingsData
 {
@@ -16,7 +27,7 @@ struct PluginSettingsData
     int  animationQuality   = 0;     // 0=Full 60fps, 1=Reduced 20fps, 2=Static
     int  uiSizePreset       = 1;     // 0=Compact 1040x670, 1=Default 1200x760, 2=Large 1360x840
     bool showTooltips       = true;
-    int  uiLanguage         = 0;     // 0=Portugues, 1=English
+    int  uiLanguage         = 0;     // 0=PT-PT, 1=PT-BR, 2=EN, 3=ES, 4=FR, 5=DE, 6=IT
 
     // 2. Audio & Engine
     int   defaultEngineMode    = 1;    // 1=Studio HQ (Default), 0=Live
@@ -29,13 +40,13 @@ struct PluginSettingsData
     // 3. Auto-Gain & Calibration
     float targetLufs            = -14.0f; // -16 / -14 / -12 / -10
     float truePeakCeilingDb     = -1.0f;  // -1.0 / -0.5 / -0.3
-    bool  autoLevelPresetSwitch = true;   // Reset/preserve gain cleanly on preset change
+    bool  autoLevelPresetSwitch = true;   // Preserve vs reset Auto-Gain calibration on preset switch
     bool  bypassLoudnessMatch   = false;  // Compensate Bypass volume vs processed output
     float referenceA4Hz         = 440.0f; // 440 / 432 / 442 Hz
 
     // 4. Speech Dictation (TALK)
     int  speechEngineMode      = 0;    // 0=Auto (Cloud->OS Offline), 1=OS Offline Only
-    int  speechLanguage        = 0;    // 0=pt-PT, 1=pt-BR, 2=en-US
+    int  speechLanguage        = 0;    // 0=pt-PT, 1=pt-BR, 2=en-US, 3=es-ES, 4=fr-FR, 5=de-DE, 6=it-IT
     bool autoSubmitVoicePrompt = true; // Automatically execute AI Mix after dictation
 
     void sanitize() noexcept
@@ -43,7 +54,7 @@ struct PluginSettingsData
         themeIndex         = std::clamp(themeIndex, 0, 2);
         animationQuality   = std::clamp(animationQuality, 0, 2);
         uiSizePreset       = std::clamp(uiSizePreset, 0, 2);
-        uiLanguage         = std::clamp(uiLanguage, 0, 1);
+        uiLanguage         = std::clamp(uiLanguage, 0, voxcraft::i18n::kNumLanguages - 1);
 
         defaultEngineMode  = std::clamp(defaultEngineMode, 0, 1);
         talkInputSource    = std::clamp(talkInputSource, 0, 2);
@@ -57,7 +68,7 @@ struct PluginSettingsData
         referenceA4Hz      = std::clamp(referenceA4Hz, 415.0f, 465.0f);
 
         speechEngineMode   = std::clamp(speechEngineMode, 0, 1);
-        speechLanguage     = std::clamp(speechLanguage, 0, 2);
+        speechLanguage     = std::clamp(speechLanguage, 0, voxcraft::i18n::kNumLanguages - 1);
     }
 
     float getDetuneOffsetFromA4() const noexcept
@@ -67,12 +78,7 @@ struct PluginSettingsData
 
     const char* getSpeechLangCode() const noexcept
     {
-        switch (speechLanguage)
-        {
-            case 1:  return "pt-BR";
-            case 2:  return "en-US";
-            default: return "pt-PT";
-        }
+        return voxcraft::i18n::getLanguageIsoCode(speechLanguage);
     }
 
     std::pair<int, int> getPreferredWindowSize() const noexcept
@@ -89,7 +95,11 @@ struct PluginSettingsData
 class PluginSettings
 {
 public:
-    PluginSettings() { load(); }
+    PluginSettings()
+    {
+        syncAudioAtomics(data);
+        load();
+    }
 
     static juce::File getSettingsFile()
     {
@@ -106,12 +116,27 @@ public:
         return data;
     }
 
+    // Lock-free snapshot safe to invoke every audio block inside processBlock()
+    AudioSettingsSnapshot getAudioSnapshot() const noexcept
+    {
+        AudioSettingsSnapshot s;
+        s.studio4xOversampling = atomStudio4x.load(std::memory_order_relaxed);
+        s.bypassLoudnessMatch  = atomBypassMatch.load(std::memory_order_relaxed);
+        s.referenceA4Hz        = atomRefA4Hz.load(std::memory_order_relaxed);
+        s.truePeakCeilingDb    = atomTpCeilDb.load(std::memory_order_relaxed);
+        s.targetLufs           = atomTargetLufs.load(std::memory_order_relaxed);
+        return s;
+    }
+
     void set(const PluginSettingsData& newData)
     {
         PluginSettingsData clean = newData;
         clean.sanitize();
-        std::lock_guard<std::mutex> lock(mutex);
-        data = clean;
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            data = clean;
+        }
+        syncAudioAtomics(clean);
     }
 
     bool load()
@@ -171,8 +196,11 @@ public:
             loaded.autoSubmitVoicePrompt = getBool("autoSubmitVoicePrompt", true);
 
             loaded.sanitize();
-            std::lock_guard<std::mutex> lock(mutex);
-            data = loaded;
+            {
+                std::lock_guard<std::mutex> lock(mutex);
+                data = loaded;
+            }
+            syncAudioAtomics(loaded);
             return true;
         }
         return false;
@@ -216,8 +244,23 @@ public:
     }
 
 private:
+    void syncAudioAtomics(const PluginSettingsData& s) noexcept
+    {
+        atomStudio4x.store(s.studio4xOversampling, std::memory_order_relaxed);
+        atomBypassMatch.store(s.bypassLoudnessMatch, std::memory_order_relaxed);
+        atomRefA4Hz.store(s.referenceA4Hz, std::memory_order_relaxed);
+        atomTpCeilDb.store(s.truePeakCeilingDb, std::memory_order_relaxed);
+        atomTargetLufs.store(s.targetLufs, std::memory_order_relaxed);
+    }
+
     mutable std::mutex mutex;
     PluginSettingsData data;
+
+    std::atomic<bool>  atomStudio4x    { true };
+    std::atomic<bool>  atomBypassMatch { false };
+    std::atomic<float> atomRefA4Hz     { 440.0f };
+    std::atomic<float> atomTpCeilDb    { -1.0f };
+    std::atomic<float> atomTargetLufs  { -14.0f };
 };
 
 } // namespace voxcraft::settings

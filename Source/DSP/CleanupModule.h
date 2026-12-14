@@ -19,9 +19,18 @@ struct CleanupParams
     float gateRelease   = 140.0f;  // 25..500 ms
 };
 
+struct CleanupWavePoint
+{
+    float body = 0.0f;
+    float sibCut = 0.0f;
+    bool  gateOpen = false;
+};
+
 class CleanupModule
 {
 public:
+    static constexpr int kWaveHistorySize = 128;
+
     void prepare(double newSampleRate)
     {
         sampleRate = std::max(8000.0, newSampleRate);
@@ -42,9 +51,16 @@ public:
         gateGainSmooth = 1.0f;
         gateHoldCounter = 0;
         gateOpen = false;
+        inEssEvent = false;
         lastFocus = -1.0f;
+        waveAccumSamples = 0;
+        waveMaxBody = 0.0f;
+        waveMaxSib = 0.0f;
+        for (auto& wp : waveHistory) wp = {};
+        waveWriteIdx.store(0, std::memory_order_relaxed);
         deesserGrDbAtomic.store(0.0f, std::memory_order_relaxed);
         gateGrDbAtomic.store(0.0f, std::memory_order_relaxed);
+        gateOpenAtomic.store(false, std::memory_order_relaxed);
     }
 
     void process(juce::AudioBuffer<float>& buffer, int numSamples, const CleanupParams& p)
@@ -56,6 +72,8 @@ public:
         {
             deesserGrDbAtomic.store(0.0f, std::memory_order_relaxed);
             gateGrDbAtomic.store(0.0f, std::memory_order_relaxed);
+            gateOpenAtomic.store(true, std::memory_order_relaxed);
+            inEssEvent = false;
             return;
         }
 
@@ -191,6 +209,16 @@ public:
             if (-reductionDbNow > maxDeessReductionDb)
                 maxDeessReductionDb = -reductionDbNow;
 
+            if (! inEssEvent && -reductionDbNow > 1.8f)
+            {
+                inEssEvent = true;
+                essesCaughtAtomic.fetch_add(1u, std::memory_order_relaxed);
+            }
+            else if (inEssEvent && -reductionDbNow < 0.55f)
+            {
+                inEssEvent = false;
+            }
+
             if ((i & 15) == 0 || std::abs(reductionDbNow - currentBellDb) > 0.35f)
             {
                 currentBellDb = reductionDbNow;
@@ -205,14 +233,41 @@ public:
                 yR = deessBell[1].process(yR);
                 ch1[i] = yR;
             }
+
+            const float bodySampleAbs = std::abs(yL);
+            const float sibFrac = std::clamp(-reductionDbNow / 14.0f, 0.0f, 1.0f);
+            waveMaxBody = std::max(waveMaxBody, bodySampleAbs);
+            waveMaxSib  = std::max(waveMaxSib, sibFrac * bodySampleAbs);
+            if (++waveAccumSamples >= waveHopSamples)
+            {
+                const uint32_t wIdx = waveWriteIdx.load(std::memory_order_relaxed);
+                waveHistory[wIdx & (kWaveHistorySize - 1)] = { waveMaxBody, waveMaxSib, gateOpen };
+                waveWriteIdx.store(wIdx + 1u, std::memory_order_release);
+                waveAccumSamples = 0;
+                waveMaxBody = 0.0f;
+                waveMaxSib = 0.0f;
+            }
         }
 
         deesserGrDbAtomic.store(maxDeessReductionDb, std::memory_order_relaxed);
         gateGrDbAtomic.store(maxGateReductionDb, std::memory_order_relaxed);
+        gateOpenAtomic.store(gateOpen, std::memory_order_relaxed);
     }
 
-    float getDeesserGrDb() const noexcept { return deesserGrDbAtomic.load(std::memory_order_relaxed); }
-    float getGateGrDb() const noexcept    { return gateGrDbAtomic.load(std::memory_order_relaxed); }
+    float    getDeesserGrDb() const noexcept { return deesserGrDbAtomic.load(std::memory_order_relaxed); }
+    float    getGateGrDb() const noexcept    { return gateGrDbAtomic.load(std::memory_order_relaxed); }
+    bool     isGateOpen() const noexcept     { return gateOpenAtomic.load(std::memory_order_relaxed); }
+    uint32_t getEssesCaught() const noexcept { return essesCaughtAtomic.load(std::memory_order_relaxed); }
+    void     resetEssesCaught() noexcept     { essesCaughtAtomic.store(0u, std::memory_order_relaxed); }
+
+    void readWaveHistory(CleanupWavePoint* dest, int count) const noexcept
+    {
+        const int n = std::min(count, kWaveHistorySize);
+        const uint32_t endIdx = waveWriteIdx.load(std::memory_order_acquire);
+        const uint32_t start  = endIdx - static_cast<uint32_t>(n);
+        for (int k = 0; k < n; ++k)
+            dest[k] = waveHistory[(start + static_cast<uint32_t>(k)) & (kWaveHistorySize - 1)];
+    }
 
 private:
     struct Biquad
@@ -310,9 +365,19 @@ private:
     float gateGainSmooth = 1.0f;
     int   gateHoldCounter = 0;
     bool  gateOpen = false;
+    bool  inEssEvent = false;
 
-    std::atomic<float> deesserGrDbAtomic { 0.0f };
-    std::atomic<float> gateGrDbAtomic { 0.0f };
+    static constexpr int waveHopSamples = 256;
+    int waveAccumSamples = 0;
+    float waveMaxBody = 0.0f;
+    float waveMaxSib  = 0.0f;
+    std::array<CleanupWavePoint, kWaveHistorySize> waveHistory {};
+    std::atomic<uint32_t> waveWriteIdx { 0 };
+
+    std::atomic<float>    deesserGrDbAtomic { 0.0f };
+    std::atomic<float>    gateGrDbAtomic    { 0.0f };
+    std::atomic<bool>     gateOpenAtomic    { false };
+    std::atomic<uint32_t> essesCaughtAtomic { 0 };
 };
 
 } // namespace voxcraft::dsp

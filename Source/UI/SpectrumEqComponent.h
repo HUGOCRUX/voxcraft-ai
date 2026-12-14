@@ -145,6 +145,11 @@ public:
             g.strokePath(specPath, juce::PathStrokeType(1.4f));
         }
 
+        // 1C. Subtle CRT glass scanlines
+        g.setColour(juce::Colours::black.withAlpha(0.11f));
+        for (int sy = static_cast<int>(plot.getY()) + 2; sy < static_cast<int>(plot.getBottom()); sy += 4)
+            g.drawHorizontalLine(sy, plot.getX(), plot.getRight());
+
         // 2. Live EQ Curve with glowing translucent fill toward 0 dB center line
         const bool toneOn = apvts.getRawParameterValue(voxcraft::params::ids::toneOn)->load() >= 0.5f;
         const float zeroY = dbToY(0.0f, plot);
@@ -165,13 +170,15 @@ public:
         eqFill.lineTo(plot.getRight(), zeroY);
         eqFill.lineTo(plot.getX(), zeroY);
         eqFill.closeSubPath();
-        g.setColour(eqCol.withAlpha(toneOn ? 0.14f : 0.05f));
+        g.setColour(eqCol.withAlpha(toneOn ? 0.16f : 0.05f));
         g.fillPath(eqFill);
 
-        g.setColour(eqCol.withAlpha(0.28f));
-        g.strokePath(eqPath, juce::PathStrokeType(5.5f));
-        g.setColour(eqCol);
-        g.strokePath(eqPath, juce::PathStrokeType(2.2f));
+        g.setColour(eqCol.withAlpha(toneOn ? 0.16f : 0.06f));
+        g.strokePath(eqPath, juce::PathStrokeType(9.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour(eqCol.withAlpha(toneOn ? 0.34f : 0.12f));
+        g.strokePath(eqPath, juce::PathStrokeType(5.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour(eqCol.brighter(0.15f));
+        g.strokePath(eqPath, juce::PathStrokeType(2.3f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
         // 3. Draggable control handles: Low (175 Hz), Mid (mid_freq), High (5.4 kHz)
         if (toneOn)
@@ -208,14 +215,14 @@ public:
                     nx = freqToX(5400.0f, plot); ny = dbToY(highG, plot);
                 }
 
-                const float pillW = 132.0f;
+                const float pillW = 142.0f;
                 const float pillX = std::clamp(nx - pillW * 0.5f, plot.getX() + 4.0f, plot.getRight() - pillW - 4.0f);
-                const float pillY = (ny > plot.getY() + 34.0f) ? (ny - 30.0f) : (ny + 14.0f);
-                juce::Rectangle<float> pill(pillX, pillY, pillW, 20.0f);
-                g.setColour(th.bgPanel.withAlpha(0.92f));
-                g.fillRoundedRectangle(pill, 5.0f);
-                g.setColour(th.accentTone.withAlpha(0.8f));
-                g.drawRoundedRectangle(pill, 5.0f, 1.0f);
+                const float pillY = (ny > plot.getY() + 34.0f) ? (ny - 32.0f) : (ny + 15.0f);
+                juce::Rectangle<float> pill(pillX, pillY, pillW, 21.0f);
+                g.setColour(th.bgDeep.withAlpha(0.95f));
+                g.fillRoundedRectangle(pill, 7.5f);
+                g.setColour(th.accentTone.withAlpha(0.88f));
+                g.drawRoundedRectangle(pill, 7.5f, 1.15f);
                 g.setColour(th.textMain);
                 g.setFont(makeFont(10.0f, true));
                 g.drawText(tip, pill, juce::Justification::centred);

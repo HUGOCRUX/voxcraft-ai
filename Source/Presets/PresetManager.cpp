@@ -8,6 +8,7 @@ namespace pid = voxcraft::params::ids;
 PresetManager::PresetManager()
 {
     buildFactoryPresets();
+    loadFavoritesFromFile(getFavoritesFile());
 }
 
 std::map<juce::String, float> PresetManager::captureState(const juce::AudioProcessorValueTreeState& apvts)
@@ -51,6 +52,77 @@ juce::File PresetManager::getUserPresetsDirectory()
                    .getChildFile("Presets");
     dir.createDirectory();
     return dir;
+}
+
+juce::File PresetManager::getFavoritesFile()
+{
+    auto dir = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+                   .getChildFile("VoxCraftAudio")
+                   .getChildFile("VoxCraftAI");
+    dir.createDirectory();
+    return dir.getChildFile("favorites.json");
+}
+
+bool PresetManager::isFavorite(const juce::String& presetName) const
+{
+    return favoriteNames.count(presetName.trim()) > 0;
+}
+
+bool PresetManager::toggleFavorite(const juce::String& presetName)
+{
+    const auto clean = presetName.trim();
+    if (clean.isEmpty())
+        return false;
+
+    bool nowFav = false;
+    if (favoriteNames.count(clean) > 0)
+        favoriteNames.erase(clean);
+    else
+    {
+        favoriteNames.insert(clean);
+        nowFav = true;
+    }
+    saveFavoritesToFile(getFavoritesFile());
+    return nowFav;
+}
+
+std::set<juce::String> PresetManager::getFavoriteNames() const
+{
+    return favoriteNames;
+}
+
+bool PresetManager::loadFavoritesFromFile(const juce::File& file)
+{
+    if (! file.existsAsFile())
+        return false;
+
+    juce::var parsed;
+    if (juce::JSON::parse(file.loadFileAsString(), parsed).failed())
+        return false;
+
+    favoriteNames.clear();
+    if (auto* arr = parsed.getArray())
+    {
+        for (const auto& v : *arr)
+        {
+            const auto name = v.toString().trim();
+            if (name.isNotEmpty())
+                favoriteNames.insert(name);
+        }
+        return true;
+    }
+    return false;
+}
+
+bool PresetManager::saveFavoritesToFile(const juce::File& file) const
+{
+    if (auto parent = file.getParentDirectory(); ! parent.exists())
+        parent.createDirectory();
+
+    juce::Array<juce::var> arr;
+    for (const auto& name : favoriteNames)
+        arr.add(name);
+    return file.replaceWithText(juce::JSON::toString(juce::var(arr), true));
 }
 
 bool PresetManager::saveUserPreset(const juce::String& name, const juce::AudioProcessorValueTreeState& apvts)
@@ -194,7 +266,7 @@ Preset PresetManager::makePreset(const juce::String& name,
 void PresetManager::buildFactoryPresets()
 {
     factoryPresets.clear();
-    factoryPresets.reserve(160);
+    factoryPresets.reserve(210);
 
     auto add = [&](const char* name, const char* cat,
                    std::initializer_list<std::pair<const char*, float>> ov)
@@ -714,7 +786,7 @@ void PresetManager::buildFactoryPresets()
         {pid::reverbType, 8}, {pid::reverbMix, 21}, {pid::reverbTime, 2.1f}, {pid::reverbTone, -18}
     });
     add("Charli XCX - Brat Club Hyper", "Artists - Female", {
-        {pid::tuneRetuneSpeed, 90}, {pid::tuneHumanize, 16}, {pid::tuneFlexTune, 10}, {pid::tuneVibrato, 26}, {pid::tuneAmount, 96}, {pid::deesserAmount, 42},
+        {pid::tuneScale, 2}, {pid::tuneRetuneSpeed, 90}, {pid::tuneHumanize, 16}, {pid::tuneFlexTune, 10}, {pid::tuneVibrato, 26}, {pid::tuneAmount, 96}, {pid::deesserAmount, 42},
         {pid::eqCharacter, 6}, {pid::eqLowCut, 118}, {pid::eqHighGain, 3.0f}, {pid::eqAir, 40},
         {pid::compCharacter, 4}, {pid::compAmount, 68}, {pid::exciterAmount, 28},
         {pid::reverbType, 3}, {pid::reverbMix, 16}, {pid::reverbTime, 1.3f},
@@ -764,7 +836,7 @@ void PresetManager::buildFactoryPresets()
         {pid::eqCharacter, 1}, {pid::eqLowCut, 160}, {pid::eqLowGain, -2.5f},
         {pid::eqMidFreq, 1500}, {pid::eqMidGain, -3.5f}, {pid::eqHighGain, 1.5f}, {pid::eqAir, 32},
         {pid::compCharacter, 1}, {pid::compAmount, 64}, {pid::glueAmount, 46},
-        {pid::reverbType, 10}, {pid::reverbMix, 36}, {pid::reverbTime, 3.6f}, {pid::reverbTone, -12},
+        {pid::reverbType, 10}, {pid::reverbMix, 36}, {pid::reverbTime, 3.6f}, {pid::reverbTone, -12}, {pid::spaceDuck, 46},
         {pid::fxOn, 1}, {pid::fx1Type, 5}, {pid::fx1Amount, 32}, {pid::fx2Type, 1}, {pid::fx2Amount, 48}
     });
     add("BGV - Warm Low Support", "Background & Harmonies", {
@@ -801,7 +873,7 @@ void PresetManager::buildFactoryPresets()
         {pid::tuneScale, 2}, {pid::tuneRetuneSpeed, 90}, {pid::tuneHumanize, 16}, {pid::tuneFlexTune, 10}, {pid::tuneVibrato, 26}, {pid::tuneAmount, 96},
         {pid::eqCharacter, 4}, {pid::eqLowCut, 150}, {pid::eqHighCut, 11500}, {pid::eqMidFreq, 1800}, {pid::eqMidGain, -3.0f},
         {pid::compCharacter, 4}, {pid::compAmount, 65},
-        {pid::reverbType, 2}, {pid::reverbMix, 38}, {pid::reverbTime, 3.6f}, {pid::reverbTone, -36},
+        {pid::reverbType, 2}, {pid::reverbMix, 38}, {pid::reverbTime, 3.6f}, {pid::reverbTone, -36}, {pid::spaceDuck, 46},
         {pid::delayOn, 1}, {pid::delaySyncDiv, 3}, {pid::delayMix, 20}, {pid::delayFeedback, 40},
         {pid::fxOn, 1}, {pid::fx1Type, 1}, {pid::fx1Amount, 45}
     });
@@ -1311,6 +1383,332 @@ void PresetManager::buildFactoryPresets()
         {pid::compCharacter, 5}, {pid::compAmount, 68}, {pid::tapeAmount, 45},
         {pid::reverbType, 4}, {pid::reverbMix, 12},
         {pid::fxOn, 1}, {pid::fx1Type, 8}, {pid::fx1Amount, 42}
+    });
+
+    // ==================== 10. MODERN ARTISTS (JVKE, BRYANT BARNES & MORE) (+18) ====================
+    add("JVKE - Golden Hour Ethereal", "Artists - Male", {
+        {pid::tuneScale, 1}, {pid::tuneRetuneSpeed, 36}, {pid::tuneHumanize, 54}, {pid::tuneFlexTune, 34}, {pid::tuneVibrato, 72}, {pid::tuneAmount, 86},
+        {pid::tuneBendOctave, 2}, {pid::tuneBendFormant, 1.0f}, {pid::tuneBendMix, 16},
+        {pid::deesserAmount, 40}, {pid::eqCharacter, 2}, {pid::eqLowCut, 92}, {pid::eqHighGain, 2.4f}, {pid::eqAir, 34},
+        {pid::compCharacter, 1}, {pid::compAmount, 54}, {pid::glueAmount, 36}, {pid::exciterAmount, 22},
+        {pid::reverbType, 6}, {pid::reverbMix, 28}, {pid::reverbTime, 2.8f}, {pid::spaceDuck, 52},
+        {pid::delayOn, 1}, {pid::delaySyncDiv, 4}, {pid::delayMix, 15}, {pid::delayFeedback, 34},
+        {pid::fxOn, 1}, {pid::fx1Type, 1}, {pid::fx1Amount, 24}
+    });
+    add("JVKE - Falling In Love Pop", "Artists - Male", {
+        {pid::tuneScale, 1}, {pid::tuneRetuneSpeed, 48}, {pid::tuneHumanize, 44}, {pid::tuneFlexTune, 26}, {pid::tuneVibrato, 62}, {pid::tuneAmount, 90},
+        {pid::deesserAmount, 40}, {pid::eqCharacter, 1}, {pid::eqLowCut, 96}, {pid::eqHighGain, 2.6f}, {pid::eqAir, 32},
+        {pid::compCharacter, 0}, {pid::compAmount, 58}, {pid::glueAmount, 38}, {pid::exciterAmount, 24},
+        {pid::reverbType, 7}, {pid::reverbMix, 21}, {pid::reverbTime, 1.9f}, {pid::spaceDuck, 46},
+        {pid::delayOn, 1}, {pid::delaySyncDiv, 6}, {pid::delayMix, 14},
+        {pid::fxOn, 1}, {pid::fx1Type, 1}, {pid::fx1Amount, 26}
+    });
+    add("JVKE & Charlie Puth - Crisp Pop", "Artists - Male", {
+        {pid::tuneScale, 1}, {pid::tuneRetuneSpeed, 52}, {pid::tuneHumanize, 42}, {pid::tuneFlexTune, 28}, {pid::tuneVibrato, 64}, {pid::tuneAmount, 90},
+        {pid::deesserAmount, 42}, {pid::eqCharacter, 2}, {pid::eqLowCut, 98}, {pid::eqMidFreq, 2400}, {pid::eqMidGain, 1.4f}, {pid::eqHighGain, 2.5f}, {pid::eqAir, 30},
+        {pid::compCharacter, 0}, {pid::compAmount, 60}, {pid::glueAmount, 40},
+        {pid::reverbType, 5}, {pid::reverbMix, 17}, {pid::reverbTime, 1.6f}, {pid::spaceDuck, 48},
+        {pid::delayOn, 1}, {pid::delaySyncDiv, 6}, {pid::delayMix, 12}
+    });
+    add("Bryant Barnes - Rather Pretend Soul", "Artists - Male", {
+        {pid::tuneScale, 2}, {pid::tuneRetuneSpeed, 38}, {pid::tuneHumanize, 56}, {pid::tuneFlexTune, 38}, {pid::tuneVibrato, 74}, {pid::tuneAmount, 85},
+        {pid::deesserAmount, 36}, {pid::eqCharacter, 3}, {pid::eqLowCut, 76}, {pid::eqHighCut, 15800}, {pid::eqLowGain, 1.4f}, {pid::eqHighGain, 1.0f}, {pid::eqAir, 18},
+        {pid::compCharacter, 1}, {pid::compAmount, 50}, {pid::glueAmount, 34}, {pid::tapeAmount, 28},
+        {pid::reverbType, 2}, {pid::reverbMix, 26}, {pid::reverbTime, 2.7f}, {pid::reverbTone, -28}, {pid::spaceDuck, 46},
+        {pid::delayOn, 1}, {pid::delaySyncDiv, 3}, {pid::delayMix, 12}, {pid::delayTone, -42},
+        {pid::fxOn, 1}, {pid::fx1Type, 2}, {pid::fx1Amount, 18}
+    });
+    add("Bryant Barnes - Nocturnal R&B", "Artists - Male", {
+        {pid::tuneScale, 2}, {pid::tuneRetuneSpeed, 44}, {pid::tuneHumanize, 50}, {pid::tuneFlexTune, 34}, {pid::tuneVibrato, 70}, {pid::tuneAmount, 88},
+        {pid::deesserAmount, 38}, {pid::eqCharacter, 7}, {pid::eqLowCut, 82}, {pid::eqHighCut, 15200}, {pid::eqLowGain, 1.2f}, {pid::eqAir, 24},
+        {pid::compCharacter, 2}, {pid::compAmount, 46}, {pid::glueAmount, 32}, {pid::tapeAmount, 24},
+        {pid::reverbType, 8}, {pid::reverbMix, 24}, {pid::reverbTime, 2.4f}, {pid::reverbTone, -22}, {pid::spaceDuck, 44},
+        {pid::fxOn, 1}, {pid::fx1Type, 7}, {pid::fx1Amount, 22}
+    });
+    add("d4vd - Romantic Homicide Indie", "Artists - Male", {
+        {pid::tuneScale, 2}, {pid::tuneRetuneSpeed, 30}, {pid::tuneHumanize, 62}, {pid::tuneFlexTune, 42}, {pid::tuneVibrato, 76}, {pid::tuneAmount, 80},
+        {pid::eqCharacter, 5}, {pid::eqLowCut, 98}, {pid::eqHighCut, 13200}, {pid::eqMidFreq, 1300}, {pid::eqMidGain, 1.4f},
+        {pid::compCharacter, 3}, {pid::compAmount, 54}, {pid::tapeAmount, 34},
+        {pid::reverbType, 2}, {pid::reverbMix, 33}, {pid::reverbTime, 3.2f}, {pid::reverbTone, -32}, {pid::spaceDuck, 45},
+        {pid::fxOn, 1}, {pid::fx1Type, 9}, {pid::fx1Amount, 32}
+    });
+    add("sombr - Undressed Alt-Indie", "Artists - Male", {
+        {pid::tuneScale, 2}, {pid::tuneRetuneSpeed, 26}, {pid::tuneHumanize, 64}, {pid::tuneFlexTune, 46}, {pid::tuneVibrato, 80}, {pid::tuneAmount, 78},
+        {pid::eqCharacter, 6}, {pid::eqLowCut, 88}, {pid::eqHighGain, 1.8f}, {pid::eqAir, 24},
+        {pid::compCharacter, 0}, {pid::compAmount, 52}, {pid::glueAmount, 36},
+        {pid::reverbType, 8}, {pid::reverbMix, 24}, {pid::reverbTime, 2.3f}, {pid::spaceDuck, 44},
+        {pid::fxOn, 1}, {pid::fx1Type, 1}, {pid::fx1Amount, 22}
+    });
+    add("Myles Smith - Stargazing Folk Pop", "Artists - Male", {
+        {pid::tuneScale, 1}, {pid::tuneRetuneSpeed, 22}, {pid::tuneHumanize, 68}, {pid::tuneFlexTune, 50}, {pid::tuneVibrato, 82}, {pid::tuneAmount, 76},
+        {pid::eqCharacter, 0}, {pid::eqLowCut, 80}, {pid::eqLowGain, 1.0f}, {pid::eqHighGain, 1.8f}, {pid::eqAir, 22},
+        {pid::compCharacter, 2}, {pid::compAmount, 48}, {pid::glueAmount, 36},
+        {pid::reverbType, 9}, {pid::reverbMix, 22}, {pid::reverbTime, 2.4f}, {pid::spaceDuck, 45}
+    });
+    add("Feid - Medallo Melodic", "Artists - Male", {
+        {pid::tuneScale, 2}, {pid::tuneRetuneSpeed, 66}, {pid::tuneHumanize, 28}, {pid::tuneFlexTune, 18}, {pid::tuneVibrato, 42}, {pid::tuneAmount, 94},
+        {pid::deesserAmount, 40}, {pid::eqCharacter, 1}, {pid::eqLowCut, 98}, {pid::eqHighGain, 2.2f}, {pid::eqAir, 28},
+        {pid::compCharacter, 0}, {pid::compAmount, 62}, {pid::glueAmount, 36},
+        {pid::reverbType, 5}, {pid::reverbMix, 19}, {pid::reverbTime, 1.7f}, {pid::spaceDuck, 50},
+        {pid::delayOn, 1}, {pid::delaySyncDiv, 6}, {pid::delayMix, 15}
+    });
+    add("Rauw Alejandro - Saturno Neo-Perreo", "Artists - Male", {
+        {pid::tuneScale, 2}, {pid::tuneRetuneSpeed, 62}, {pid::tuneHumanize, 32}, {pid::tuneFlexTune, 22}, {pid::tuneVibrato, 46}, {pid::tuneAmount, 92},
+        {pid::deesserAmount, 42}, {pid::eqCharacter, 6}, {pid::eqLowCut, 102}, {pid::eqHighGain, 2.4f}, {pid::eqAir, 32},
+        {pid::compCharacter, 4}, {pid::compAmount, 62},
+        {pid::reverbType, 5}, {pid::reverbMix, 20}, {pid::reverbTime, 1.8f}, {pid::spaceDuck, 48},
+        {pid::delayOn, 1}, {pid::delaySyncDiv, 9}, {pid::delayMix, 14},
+        {pid::fxOn, 1}, {pid::fx1Type, 1}, {pid::fx1Amount, 24}
+    });
+    add("Ninho / Gims - Rap Pop FR", "Artists - Male", {
+        {pid::tuneScale, 2}, {pid::tuneRetuneSpeed, 60}, {pid::tuneHumanize, 34}, {pid::tuneFlexTune, 24}, {pid::tuneVibrato, 48}, {pid::tuneAmount, 92},
+        {pid::deesserAmount, 40}, {pid::eqCharacter, 1}, {pid::eqLowCut, 96}, {pid::eqMidFreq, 2500}, {pid::eqMidGain, 1.5f}, {pid::eqHighGain, 2.0f},
+        {pid::compCharacter, 4}, {pid::compAmount, 64}, {pid::glueAmount, 34},
+        {pid::reverbType, 1}, {pid::reverbMix, 16}, {pid::reverbTime, 1.4f},
+        {pid::delayOn, 1}, {pid::delaySyncDiv, 6}, {pid::delayMix, 13}
+    });
+    add("Teto / WIU - Trap BR Melodic", "Artists - Male", {
+        {pid::tuneScale, 2}, {pid::tuneRetuneSpeed, 76}, {pid::tuneHumanize, 20}, {pid::tuneFlexTune, 14}, {pid::tuneVibrato, 34}, {pid::tuneAmount, 96},
+        {pid::deesserAmount, 42}, {pid::eqCharacter, 1}, {pid::eqLowCut, 98}, {pid::eqHighGain, 2.4f}, {pid::eqAir, 28},
+        {pid::compCharacter, 4}, {pid::compAmount, 64},
+        {pid::reverbType, 2}, {pid::reverbMix, 21}, {pid::reverbTime, 2.1f}, {pid::spaceDuck, 46},
+        {pid::delayOn, 1}, {pid::delaySyncDiv, 6}, {pid::delayMix, 15}
+    });
+    add("T-Rex / WBG - Hip-Hop PT", "Artists - Male", {
+        {pid::tuneScale, 2}, {pid::tuneRetuneSpeed, 42}, {pid::tuneHumanize, 46}, {pid::tuneFlexTune, 32}, {pid::tuneVibrato, 60}, {pid::tuneAmount, 86},
+        {pid::deesserAmount, 38}, {pid::eqCharacter, 2}, {pid::eqLowCut, 92}, {pid::eqMidFreq, 2400}, {pid::eqMidGain, 1.4f}, {pid::eqHighGain, 1.8f},
+        {pid::compCharacter, 0}, {pid::compAmount, 62}, {pid::tapeAmount, 18},
+        {pid::reverbType, 4}, {pid::reverbMix, 13}, {pid::reverbTime, 1.2f}
+    });
+    add("Daft Punk - Vocoder Synth Pop", "Artists - Male", {
+        {pid::tuneScale, 2}, {pid::tuneRetuneSpeed, 94}, {pid::tuneHumanize, 6}, {pid::tuneFlexTune, 4}, {pid::tuneVibrato, 12}, {pid::tuneAmount, 100},
+        {pid::deesserAmount, 40}, {pid::eqCharacter, 1}, {pid::eqLowCut, 105}, {pid::eqHighGain, 2.2f}, {pid::eqAir, 24},
+        {pid::compCharacter, 4}, {pid::compAmount, 68},
+        {pid::reverbType, 3}, {pid::reverbMix, 18}, {pid::reverbTime, 1.5f},
+        {pid::delayOn, 1}, {pid::delaySyncDiv, 6}, {pid::delayMix, 14},
+        {pid::fxOn, 1}, {pid::fx1Type, 2}, {pid::fx1Amount, 28}
+    });
+    add("Laufey - Jazz Velvet Bossa", "Artists - Female", {
+        {pid::tuneScale, 1}, {pid::tuneRetuneSpeed, 10}, {pid::tuneHumanize, 82}, {pid::tuneFlexTune, 64}, {pid::tuneVibrato, 92}, {pid::tuneAmount, 66},
+        {pid::deesserAmount, 30}, {pid::eqCharacter, 5}, {pid::eqLowCut, 74}, {pid::eqHighCut, 15400}, {pid::eqLowGain, 1.6f}, {pid::eqHighGain, 0.8f},
+        {pid::compCharacter, 3}, {pid::compAmount, 34}, {pid::tapeAmount, 30},
+        {pid::reverbType, 8}, {pid::reverbMix, 18}, {pid::reverbTime, 1.7f}, {pid::reverbTone, -22}
+    });
+    add("Chappell Roan - Pink Pony Synth", "Artists - Female", {
+        {pid::tuneScale, 1}, {pid::tuneRetuneSpeed, 28}, {pid::tuneHumanize, 58}, {pid::tuneFlexTune, 42}, {pid::tuneVibrato, 78}, {pid::tuneAmount, 82},
+        {pid::deesserAmount, 42}, {pid::eqCharacter, 6}, {pid::eqLowCut, 98}, {pid::eqHighGain, 2.6f}, {pid::eqAir, 36},
+        {pid::compCharacter, 1}, {pid::compAmount, 56}, {pid::glueAmount, 40},
+        {pid::reverbType, 7}, {pid::reverbMix, 23}, {pid::reverbTime, 2.1f}, {pid::spaceDuck, 46},
+        {pid::delayOn, 1}, {pid::delaySyncDiv, 6}, {pid::delayMix, 14}
+    });
+    add("ROSAL\xc3\x8d" "A - Motomami Avant Pop", "Artists - Female", {
+        {pid::tuneScale, 2}, {pid::tuneRetuneSpeed, 46}, {pid::tuneHumanize, 42}, {pid::tuneFlexTune, 28}, {pid::tuneVibrato, 64}, {pid::tuneAmount, 88},
+        {pid::deesserAmount, 44}, {pid::eqCharacter, 2}, {pid::eqLowCut, 104}, {pid::eqMidFreq, 2700}, {pid::eqMidGain, 1.8f}, {pid::eqHighGain, 2.4f}, {pid::eqAir, 30},
+        {pid::compCharacter, 5}, {pid::compAmount, 64},
+        {pid::reverbType, 1}, {pid::reverbMix, 15}, {pid::reverbTime, 1.3f},
+        {pid::fxOn, 1}, {pid::fx1Type, 1}, {pid::fx1Amount, 22}
+    });
+    add("Gigi Perez - Sailor Song Indie", "Artists - Female", {
+        {pid::tuneScale, 1}, {pid::tuneRetuneSpeed, 16}, {pid::tuneHumanize, 74}, {pid::tuneFlexTune, 56}, {pid::tuneVibrato, 86}, {pid::tuneAmount, 72},
+        {pid::deesserAmount, 34}, {pid::eqCharacter, 0}, {pid::eqLowCut, 82}, {pid::eqLowGain, 0.8f}, {pid::eqHighGain, 1.4f}, {pid::eqAir, 18},
+        {pid::compCharacter, 2}, {pid::compAmount, 44}, {pid::tapeAmount, 22},
+        {pid::reverbType, 8}, {pid::reverbMix, 22}, {pid::reverbTime, 2.1f}
+    });
+
+    // ==================== 11. ARTIST ERAS (22 CLASSIC & MODERN ALBUM ERAS) ====================
+    add("The Weeknd - 2011 House Of Balloons", "Artist Eras", {
+        {pid::tuneScale, 2}, {pid::tuneRetuneSpeed, 34}, {pid::tuneHumanize, 52}, {pid::tuneFlexTune, 36}, {pid::tuneVibrato, 68}, {pid::tuneAmount, 86},
+        {pid::deesserAmount, 36}, {pid::eqCharacter, 3}, {pid::eqLowCut, 86}, {pid::eqHighCut, 15200}, {pid::eqLowGain, 1.2f},
+        {pid::compCharacter, 1}, {pid::compAmount, 52}, {pid::tapeAmount, 32},
+        {pid::reverbType, 2}, {pid::reverbMix, 34}, {pid::reverbTime, 3.6f}, {pid::reverbTone, -30}, {pid::spaceDuck, 46},
+        {pid::delayOn, 1}, {pid::delaySyncDiv, 3}, {pid::delayMix, 20}, {pid::delayFeedback, 38},
+        {pid::fxOn, 1}, {pid::fx1Type, 2}, {pid::fx1Amount, 24}
+    });
+    add("The Weeknd - 2016 Starboy Crisp", "Artist Eras", {
+        {pid::tuneScale, 2}, {pid::tuneRetuneSpeed, 48}, {pid::tuneHumanize, 44}, {pid::tuneFlexTune, 28}, {pid::tuneVibrato, 60}, {pid::tuneAmount, 90},
+        {pid::deesserAmount, 42}, {pid::eqCharacter, 6}, {pid::eqLowCut, 98}, {pid::eqHighGain, 2.6f}, {pid::eqAir, 32},
+        {pid::compCharacter, 0}, {pid::compAmount, 62}, {pid::glueAmount, 38},
+        {pid::reverbType, 1}, {pid::reverbMix, 17}, {pid::reverbTime, 1.6f},
+        {pid::fxOn, 1}, {pid::fx1Type, 1}, {pid::fx1Amount, 22}
+    });
+    add("The Weeknd - 2020 After Hours Neon", "Artist Eras", {
+        {pid::tuneScale, 2}, {pid::tuneRetuneSpeed, 42}, {pid::tuneHumanize, 48}, {pid::tuneFlexTune, 32}, {pid::tuneVibrato, 64}, {pid::tuneAmount, 88},
+        {pid::deesserAmount, 40}, {pid::eqCharacter, 1}, {pid::eqLowCut, 94}, {pid::eqHighGain, 2.2f}, {pid::eqAir, 34},
+        {pid::compCharacter, 1}, {pid::compAmount, 56}, {pid::glueAmount, 40},
+        {pid::reverbType, 7}, {pid::reverbMix, 26}, {pid::reverbTime, 2.6f}, {pid::spaceDuck, 48},
+        {pid::fxOn, 1}, {pid::fx1Type, 2}, {pid::fx1Amount, 26}, {pid::fx2Type, 1}, {pid::fx2Amount, 20}
+    });
+    add("Drake - 2011 Take Care Underwater", "Artist Eras", {
+        {pid::tuneScale, 2}, {pid::tuneRetuneSpeed, 40}, {pid::tuneHumanize, 50}, {pid::tuneFlexTune, 34}, {pid::tuneVibrato, 64}, {pid::tuneAmount, 86},
+        {pid::eqCharacter, 5}, {pid::eqLowCut, 76}, {pid::eqHighCut, 8800}, {pid::eqLowGain, 2.0f}, {pid::eqHighGain, -2.5f},
+        {pid::compCharacter, 3}, {pid::compAmount, 54}, {pid::tapeAmount, 32},
+        {pid::reverbType, 2}, {pid::reverbMix, 28}, {pid::reverbTime, 2.8f}, {pid::reverbTone, -45}, {pid::spaceDuck, 44}
+    });
+    add("Drake - 2015 IYRTITL Dry Punch", "Artist Eras", {
+        {pid::tuneScale, 2}, {pid::tuneRetuneSpeed, 22}, {pid::tuneHumanize, 56}, {pid::tuneFlexTune, 38}, {pid::tuneVibrato, 68}, {pid::tuneAmount, 80},
+        {pid::deesserAmount, 36}, {pid::eqCharacter, 3}, {pid::eqLowCut, 92}, {pid::eqLowGain, 1.0f}, {pid::eqMidFreq, 2400}, {pid::eqMidGain, 1.5f},
+        {pid::compCharacter, 4}, {pid::compAmount, 66}, {pid::glueAmount, 36},
+        {pid::reverbType, 12}, {pid::reverbMix, 9}, {pid::reverbTime, 0.8f},
+        {pid::fxOn, 1}, {pid::fx1Type, 7}, {pid::fx1Amount, 20}
+    });
+    add("Drake - 2023 FATD Gloss", "Artist Eras", {
+        {pid::tuneScale, 2}, {pid::tuneRetuneSpeed, 44}, {pid::tuneHumanize, 46}, {pid::tuneFlexTune, 32}, {pid::tuneVibrato, 62}, {pid::tuneAmount, 88},
+        {pid::deesserAmount, 38}, {pid::eqCharacter, 3}, {pid::eqLowCut, 88}, {pid::eqHighGain, 1.8f}, {pid::eqAir, 24},
+        {pid::compCharacter, 0}, {pid::compAmount, 58}, {pid::tapeAmount, 22},
+        {pid::reverbType, 8}, {pid::reverbMix, 19}, {pid::reverbTime, 1.9f},
+        {pid::delayOn, 1}, {pid::delaySyncDiv, 3}, {pid::delayMix, 12}
+    });
+    add("Travis Scott - 2015 Rodeo Raw Auto", "Artist Eras", {
+        {pid::tuneScale, 2}, {pid::tuneRetuneSpeed, 88}, {pid::tuneHumanize, 12}, {pid::tuneFlexTune, 8}, {pid::tuneVibrato, 20}, {pid::tuneAmount, 98},
+        {pid::deesserAmount, 38}, {pid::eqCharacter, 7}, {pid::eqLowCut, 96}, {pid::eqMidFreq, 1800}, {pid::eqMidGain, 1.6f}, {pid::eqHighGain, 1.8f},
+        {pid::compCharacter, 4}, {pid::compAmount, 68},
+        {pid::reverbType, 2}, {pid::reverbMix, 24}, {pid::reverbTime, 2.4f}, {pid::reverbTone, -26}, {pid::spaceDuck, 46},
+        {pid::delayOn, 1}, {pid::delaySyncDiv, 3}, {pid::delayMix, 16},
+        {pid::fxOn, 1}, {pid::fx1Type, 8}, {pid::fx1Amount, 24}
+    });
+    add("Travis Scott - 2018 Astroworld Psyche", "Artist Eras", {
+        {pid::tuneScale, 2}, {pid::tuneRetuneSpeed, 84}, {pid::tuneHumanize, 16}, {pid::tuneFlexTune, 10}, {pid::tuneVibrato, 24}, {pid::tuneAmount, 96},
+        {pid::deesserAmount, 40}, {pid::eqCharacter, 1}, {pid::eqLowCut, 92}, {pid::eqLowGain, 1.0f}, {pid::eqHighGain, 1.6f}, {pid::eqAir, 26},
+        {pid::compCharacter, 4}, {pid::compAmount, 64}, {pid::tapeAmount, 24},
+        {pid::reverbType, 2}, {pid::reverbMix, 33}, {pid::reverbTime, 3.2f}, {pid::reverbTone, -28}, {pid::spaceDuck, 50},
+        {pid::delayOn, 1}, {pid::delaySyncDiv, 3}, {pid::delayMix, 18}, {pid::delayFeedback, 38},
+        {pid::fxOn, 1}, {pid::fx1Type, 2}, {pid::fx1Amount, 26}, {pid::fx2Type, 1}, {pid::fx2Amount, 22}
+    });
+    add("Kanye West - 2008 808s Heartbreak", "Artist Eras", {
+        {pid::tuneScale, 2}, {pid::tuneRetuneSpeed, 92}, {pid::tuneHumanize, 8}, {pid::tuneFlexTune, 5}, {pid::tuneVibrato, 14}, {pid::tuneAmount, 100},
+        {pid::deesserAmount, 36}, {pid::eqCharacter, 4}, {pid::eqLowCut, 90}, {pid::eqHighGain, 1.6f}, {pid::eqAir, 18},
+        {pid::compCharacter, 4}, {pid::compAmount, 60},
+        {pid::reverbType, 3}, {pid::reverbMix, 28}, {pid::reverbTime, 2.7f}, {pid::spaceDuck, 44},
+        {pid::delayOn, 1}, {pid::delaySyncDiv, 3}, {pid::delayMix, 14}
+    });
+    add("Kanye West - 2016 TLOP Raw Grit", "Artist Eras", {
+        {pid::tuneScale, 2}, {pid::tuneRetuneSpeed, 28}, {pid::tuneHumanize, 52}, {pid::tuneFlexTune, 36}, {pid::tuneVibrato, 64}, {pid::tuneAmount, 80},
+        {pid::deesserAmount, 38}, {pid::eqCharacter, 5}, {pid::eqLowCut, 96}, {pid::eqMidFreq, 2100}, {pid::eqMidGain, 2.0f},
+        {pid::compCharacter, 5}, {pid::compAmount, 70}, {pid::tapeAmount, 30},
+        {pid::reverbType, 1}, {pid::reverbMix, 14}, {pid::reverbTime, 1.3f},
+        {pid::fxOn, 1}, {pid::fx1Type, 8}, {pid::fx1Amount, 26}
+    });
+    add("Justin Bieber - 2015 Purpose Gloss", "Artist Eras", {
+        {pid::tuneScale, 1}, {pid::tuneRetuneSpeed, 46}, {pid::tuneHumanize, 44}, {pid::tuneFlexTune, 28}, {pid::tuneVibrato, 62}, {pid::tuneAmount, 88},
+        {pid::deesserAmount, 42}, {pid::eqCharacter, 2}, {pid::eqLowCut, 98}, {pid::eqHighGain, 2.4f}, {pid::eqAir, 32},
+        {pid::compCharacter, 1}, {pid::compAmount, 54}, {pid::glueAmount, 36},
+        {pid::reverbType, 9}, {pid::reverbMix, 21}, {pid::reverbTime, 2.0f}, {pid::spaceDuck, 46},
+        {pid::fxOn, 1}, {pid::fx1Type, 1}, {pid::fx1Amount, 22}
+    });
+    add("Justin Bieber - 2021 Justice Warm Pop", "Artist Eras", {
+        {pid::tuneScale, 1}, {pid::tuneRetuneSpeed, 34}, {pid::tuneHumanize, 52}, {pid::tuneFlexTune, 36}, {pid::tuneVibrato, 68}, {pid::tuneAmount, 84},
+        {pid::deesserAmount, 38}, {pid::eqCharacter, 0}, {pid::eqLowCut, 88}, {pid::eqHighGain, 1.8f}, {pid::eqAir, 26},
+        {pid::compCharacter, 2}, {pid::compAmount, 50}, {pid::glueAmount, 34},
+        {pid::reverbType, 8}, {pid::reverbMix, 20}, {pid::reverbTime, 2.0f},
+        {pid::delayOn, 1}, {pid::delaySyncDiv, 6}, {pid::delayMix, 13}
+    });
+    add("Post Malone - 2016 Stoney Melodic", "Artist Eras", {
+        {pid::tuneScale, 2}, {pid::tuneRetuneSpeed, 68}, {pid::tuneHumanize, 26}, {pid::tuneFlexTune, 18}, {pid::tuneVibrato, 42}, {pid::tuneAmount, 94},
+        {pid::deesserAmount, 38}, {pid::eqCharacter, 3}, {pid::eqLowCut, 92}, {pid::eqHighGain, 1.8f}, {pid::eqAir, 24},
+        {pid::compCharacter, 1}, {pid::compAmount, 58}, {pid::glueAmount, 38},
+        {pid::reverbType, 13}, {pid::reverbMix, 28}, {pid::reverbTime, 2.8f}, {pid::spaceDuck, 48},
+        {pid::fxOn, 1}, {pid::fx1Type, 2}, {pid::fx1Amount, 28}, {pid::fx2Type, 1}, {pid::fx2Amount, 24}
+    });
+    add("Post Malone - 2024 Country Warmth", "Artist Eras", {
+        {pid::tuneScale, 1}, {pid::tuneRetuneSpeed, 26}, {pid::tuneHumanize, 64}, {pid::tuneFlexTune, 46}, {pid::tuneVibrato, 78}, {pid::tuneAmount, 80},
+        {pid::deesserAmount, 34}, {pid::eqCharacter, 5}, {pid::eqLowCut, 82}, {pid::eqLowGain, 1.2f}, {pid::eqHighGain, 1.5f},
+        {pid::compCharacter, 2}, {pid::compAmount, 48}, {pid::tapeAmount, 28},
+        {pid::reverbType, 4}, {pid::reverbMix, 17}, {pid::reverbTime, 1.6f}
+    });
+    add("Billie Eilish - 2019 WWAFA Dark Whisper", "Artist Eras", {
+        {pid::tuneScale, 2}, {pid::tuneRetuneSpeed, 14}, {pid::tuneHumanize, 78}, {pid::tuneFlexTune, 58}, {pid::tuneVibrato, 88}, {pid::tuneAmount, 72},
+        {pid::deesserAmount, 46}, {pid::gateThreshold, -64}, {pid::gateAmount, 42},
+        {pid::eqCharacter, 3}, {pid::eqLowCut, 66}, {pid::eqHighCut, 14200}, {pid::eqLowGain, 2.2f}, {pid::eqAir, 14},
+        {pid::compCharacter, 1}, {pid::compAmount, 52},
+        {pid::reverbType, 12}, {pid::reverbMix, 8}, {pid::reverbTime, 0.7f}
+    });
+    add("Billie Eilish - 2024 HMHAS Cinema", "Artist Eras", {
+        {pid::tuneScale, 2}, {pid::tuneRetuneSpeed, 18}, {pid::tuneHumanize, 74}, {pid::tuneFlexTune, 54}, {pid::tuneVibrato, 86}, {pid::tuneAmount, 76},
+        {pid::deesserAmount, 42}, {pid::eqCharacter, 1}, {pid::eqLowCut, 76}, {pid::eqLowGain, 1.4f}, {pid::eqAir, 26},
+        {pid::compCharacter, 2}, {pid::compAmount, 48}, {pid::glueAmount, 36},
+        {pid::reverbType, 8}, {pid::reverbMix, 30}, {pid::reverbTime, 3.0f}, {pid::spaceDuck, 46},
+        {pid::fxOn, 1}, {pid::fx1Type, 1}, {pid::fx1Amount, 20}
+    });
+    add("Taylor Swift - 2020 Folklore Intimate", "Artist Eras", {
+        {pid::tuneScale, 1}, {pid::tuneRetuneSpeed, 14}, {pid::tuneHumanize, 76}, {pid::tuneFlexTune, 58}, {pid::tuneVibrato, 86}, {pid::tuneAmount, 72},
+        {pid::deesserAmount, 34}, {pid::eqCharacter, 0}, {pid::eqLowCut, 82}, {pid::eqHighCut, 16500}, {pid::eqLowGain, 1.0f}, {pid::eqHighGain, 1.2f},
+        {pid::compCharacter, 2}, {pid::compAmount, 42}, {pid::tapeAmount, 22},
+        {pid::reverbType, 4}, {pid::reverbMix, 16}, {pid::reverbTime, 1.5f}
+    });
+    add("Taylor Swift - 2022 Midnights Dream", "Artist Eras", {
+        {pid::tuneScale, 1}, {pid::tuneRetuneSpeed, 28}, {pid::tuneHumanize, 58}, {pid::tuneFlexTune, 42}, {pid::tuneVibrato, 76}, {pid::tuneAmount, 82},
+        {pid::deesserAmount, 40}, {pid::eqCharacter, 6}, {pid::eqLowCut, 96}, {pid::eqHighGain, 2.2f}, {pid::eqAir, 32},
+        {pid::compCharacter, 1}, {pid::compAmount, 52},
+        {pid::reverbType, 7}, {pid::reverbMix, 24}, {pid::reverbTime, 2.4f}, {pid::spaceDuck, 46},
+        {pid::delayOn, 1}, {pid::delaySyncDiv, 6}, {pid::delayMix, 14},
+        {pid::fxOn, 1}, {pid::fx1Type, 2}, {pid::fx1Amount, 22}
+    });
+    add("Juice WRLD - 2018 GBGR Raw Emo", "Artist Eras", {
+        {pid::tuneScale, 2}, {pid::tuneRetuneSpeed, 78}, {pid::tuneHumanize, 18}, {pid::tuneFlexTune, 12}, {pid::tuneVibrato, 28}, {pid::tuneAmount, 96},
+        {pid::deesserAmount, 38}, {pid::eqCharacter, 1}, {pid::eqLowCut, 92}, {pid::eqHighGain, 2.0f}, {pid::eqAir, 24},
+        {pid::compCharacter, 0}, {pid::compAmount, 62},
+        {pid::reverbType, 2}, {pid::reverbMix, 27}, {pid::reverbTime, 2.6f}, {pid::spaceDuck, 44},
+        {pid::delayOn, 1}, {pid::delaySyncDiv, 3}, {pid::delayMix, 18}
+    });
+    add("Juice WRLD - 2020 LND Polished", "Artist Eras", {
+        {pid::tuneScale, 2}, {pid::tuneRetuneSpeed, 72}, {pid::tuneHumanize, 22}, {pid::tuneFlexTune, 16}, {pid::tuneVibrato, 34}, {pid::tuneAmount, 94},
+        {pid::deesserAmount, 42}, {pid::eqCharacter, 2}, {pid::eqLowCut, 96}, {pid::eqHighGain, 2.4f}, {pid::eqAir, 30},
+        {pid::compCharacter, 0}, {pid::compAmount, 60}, {pid::glueAmount, 38},
+        {pid::reverbType, 5}, {pid::reverbMix, 24}, {pid::reverbTime, 2.2f}, {pid::spaceDuck, 48},
+        {pid::delayOn, 1}, {pid::delaySyncDiv, 6}, {pid::delayMix, 14},
+        {pid::fxOn, 1}, {pid::fx1Type, 2}, {pid::fx1Amount, 18}
+    });
+    add("SZA - 2017 Ctrl Raw Alt-R&B", "Artist Eras", {
+        {pid::tuneScale, 2}, {pid::tuneRetuneSpeed, 24}, {pid::tuneHumanize, 64}, {pid::tuneFlexTune, 46}, {pid::tuneVibrato, 78}, {pid::tuneAmount, 78},
+        {pid::deesserAmount, 36}, {pid::eqCharacter, 5}, {pid::eqLowCut, 86}, {pid::eqHighCut, 14500}, {pid::eqLowGain, 1.2f},
+        {pid::compCharacter, 2}, {pid::compAmount, 48}, {pid::tapeAmount, 28},
+        {pid::reverbType, 8}, {pid::reverbMix, 24}, {pid::reverbTime, 2.3f}, {pid::reverbTone, -24},
+        {pid::fxOn, 1}, {pid::fx1Type, 9}, {pid::fx1Amount, 22}
+    });
+    add("Frank Ocean - 2012 Channel Orange", "Artist Eras", {
+        {pid::tuneScale, 1}, {pid::tuneRetuneSpeed, 18}, {pid::tuneHumanize, 70}, {pid::tuneFlexTune, 52}, {pid::tuneVibrato, 84}, {pid::tuneAmount, 74},
+        {pid::deesserAmount, 34}, {pid::eqCharacter, 3}, {pid::eqLowCut, 80}, {pid::eqHighCut, 15200}, {pid::eqLowGain, 1.6f}, {pid::eqHighGain, 1.2f},
+        {pid::compCharacter, 1}, {pid::compAmount, 46}, {pid::tapeAmount, 30},
+        {pid::reverbType, 1}, {pid::reverbMix, 19}, {pid::reverbTime, 1.8f}, {pid::reverbTone, -14}
+    });
+
+    // ==================== 12. PRO UTILITY & SPECIAL LAYERS (+5) ====================
+    add("Podcast / Broadcast Voice Pro", "Studio Strips", {
+        {pid::tuneOn, 0}, {pid::deesserAmount, 38}, {pid::gateThreshold, -54}, {pid::gateAmount, 48},
+        {pid::eqCharacter, 2}, {pid::eqLowCut, 88}, {pid::eqLowGain, 1.6f}, {pid::eqHighGain, 1.6f}, {pid::eqAir, 14},
+        {pid::compCharacter, 0}, {pid::compAmount, 54}, {pid::glueAmount, 32},
+        {pid::reverbType, 12}, {pid::reverbMix, 4}, {pid::reverbTime, 0.5f}
+    });
+    add("ASMR Ultra-Close Binaural", "Studio Strips", {
+        {pid::tuneOn, 0}, {pid::deesserAmount, 48}, {pid::gateAmount, 0},
+        {pid::eqCharacter, 1}, {pid::eqLowCut, 68}, {pid::eqLowGain, 1.2f}, {pid::eqHighGain, 2.8f}, {pid::eqAir, 36},
+        {pid::compCharacter, 1}, {pid::compAmount, 48},
+        {pid::reverbType, 12}, {pid::reverbMix, 6}, {pid::reverbTime, 0.7f},
+        {pid::fxOn, 1}, {pid::fx1Type, 1}, {pid::fx1Amount, 28}
+    });
+    add("BGV - Bryant / Weeknd Falsetto", "Background & Harmonies", {
+        {pid::tuneScale, 2}, {pid::tuneRetuneSpeed, 48}, {pid::tuneHumanize, 44}, {pid::tuneFlexTune, 30}, {pid::tuneVibrato, 62}, {pid::tuneAmount, 90},
+        {pid::tuneBendOctave, 2}, {pid::tuneBendFormant, 1.5f}, {pid::tuneBendMix, 28},
+        {pid::deesserAmount, 48}, {pid::eqCharacter, 1}, {pid::eqLowCut, 145}, {pid::eqMidFreq, 1750}, {pid::eqMidGain, -3.2f}, {pid::eqAir, 26},
+        {pid::compCharacter, 1}, {pid::compAmount, 60}, {pid::glueAmount, 44},
+        {pid::reverbType, 8}, {pid::reverbMix, 33}, {pid::reverbTime, 3.1f}, {pid::spaceDuck, 48},
+        {pid::fxOn, 1}, {pid::fx1Type, 1}, {pid::fx1Amount, 42}
+    });
+    add("Octave Demon Ad-Lib (-1 Oct)", "Creative & Lo-Fi FX", {
+        {pid::tuneScale, 2}, {pid::tuneRetuneSpeed, 80}, {pid::tuneHumanize, 20}, {pid::tuneFlexTune, 14}, {pid::tuneVibrato, 34}, {pid::tuneAmount, 96},
+        {pid::tuneBendOctave, 0}, {pid::tuneBendFormant, -4.5f}, {pid::tuneBendMix, 78},
+        {pid::eqCharacter, 5}, {pid::eqLowCut, 60}, {pid::eqLowGain, 2.4f},
+        {pid::compCharacter, 5}, {pid::compAmount, 68},
+        {pid::reverbType, 2}, {pid::reverbMix, 26}, {pid::reverbTime, 2.5f}, {pid::spaceDuck, 42},
+        {pid::fxOn, 1}, {pid::fx1Type, 6}, {pid::fx1Amount, 36}
+    });
+    add("Angel Falsetto Choir (+1 Oct)", "Creative & Lo-Fi FX", {
+        {pid::tuneScale, 1}, {pid::tuneRetuneSpeed, 58}, {pid::tuneHumanize, 36}, {pid::tuneFlexTune, 24}, {pid::tuneVibrato, 52}, {pid::tuneAmount, 90},
+        {pid::tuneBendOctave, 2}, {pid::tuneBendFormant, 2.5f}, {pid::tuneBendMix, 42},
+        {pid::deesserAmount, 44}, {pid::eqCharacter, 6}, {pid::eqLowCut, 120}, {pid::eqAir, 36},
+        {pid::compCharacter, 1}, {pid::compAmount, 54},
+        {pid::reverbType, 6}, {pid::reverbMix, 34}, {pid::reverbTime, 3.2f}, {pid::spaceDuck, 48},
+        {pid::fxOn, 1}, {pid::fx1Type, 5}, {pid::fx1Amount, 36}
     });
 }
 

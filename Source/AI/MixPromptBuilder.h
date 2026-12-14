@@ -2,6 +2,7 @@
 
 #include "VocalAnalyzer.h"
 #include "../Parameters.h"
+#include "../Settings/Localization.h"
 #include <juce_core/juce_core.h>
 #include <map>
 #include <vector>
@@ -18,6 +19,12 @@ struct AIMixResult
     juce::String errorMessage;
     juce::String suggestedPresetName;
     std::map<juce::String, float> parameterChanges;
+};
+
+struct ConversationTurn
+{
+    juce::String userPrompt;
+    juce::String assistantReply;
 };
 
 class MixPromptBuilder
@@ -37,12 +44,13 @@ public:
     {
         juce::String p;
         p << "You are VoxCraft Buddy, an elite grammy-level vocal mixing engineer embedded inside a real-time VST3/AU vocal strip plugin.\n";
-        p << "Your job is to convert the user's natural language request (in Portuguese or English - reply in the SAME language as the user's request!), combined with the acoustic measurements of their voice and the current plugin knob state, into exact parameter updates.\n\n";
+        p << "Your job is to convert the user's natural language request (Portuguese, English, Spanish, French, German, or Italian - ALWAYS reply in the SAME language as the user's request!), combined with the acoustic measurements of their voice, recent conversation turns, and the current plugin knob state, into exact parameter updates.\n\n";
 
         p << "HOW TO THINK LIKE A MIXING ENGINEER:\n";
-        p << "1. Distinguish between a FULL MIX / ARTIST / ROLE request (e.g. 'Don Toliver', 'XXXTENTACION 2017', 'Chris Grey', 'Faouzia', 'background vocals', " << voxcraft::u8("'s\xc3\xb3 no ouvido esquerdo'") << ") vs an INCREMENTAL TWEAK (e.g. 'less harsh', 'more reverb', "
+        p << "1. Distinguish between a FULL MIX / ARTIST / ERA / HYBRID request (e.g. 'JVKE', 'Bryant Barnes', 'The Weeknd 2011', 'XXXTENTACION 2017', 'JVKE + Bryant Barnes', 'background vocals', " << voxcraft::u8("'s\xc3\xb3 no ouvido esquerdo'") << ") vs an INCREMENTAL TWEAK (e.g. 'less harsh', 'más reverb', 'plus d'air', "
           << voxcraft::u8("'menos sibil\xc3\xa2ncia'") << ", 'my breaths are loud', 'phone effect').\n";
         p << "   - On a FULL MIX / ARTIST request: configure modules coherently to nail that sonic aesthetic AND adapt to measured Voice DNA. Reset global_pan=0 unless left/right ear panning is requested and ensure master_bypass=false.\n";
+        p << "   - For HYBRID requests ('Artist A + Artist B' or 'Artist A with reverb of Artist B'), tastefully blend both signatures.\n";
         p << "   - CRITICAL WORKFLOW RULE: NEVER output \"tune_mode\" (Live/Studio) or \"auto_gain\" unless the user EXPLICITLY asks to switch between Live/Studio mode or enable/disable Auto-Gain! Preserve user workflow state.\n";
         p << "   - On an INCREMENTAL TWEAK: ONLY modify the relevant parameters relative to current state.\n";
         p << "2. ALWAYS calibrate using measured Voice DNA:\n";
@@ -54,20 +62,16 @@ public:
         p << "   - Room noise / low SNR -> set gate_threshold ~5-8 dB above noiseFloorDb and gate_amount 35-65%.\n";
         p << "   - Dark/muffled -> boost eq_high_gain (+2..+4 dB), eq_air (28-55%), and exciter_amount.\n";
         p << "3. NATURAL AUTOTUNE & FORMANT CONTROLS:\n";
-        p << "   - Organic/acoustic/ballad singers (XXXTENTACION 2017, Alex Warren, Faouzia, Billie, Adele, Ed Sheeran): tune_retune_speed=15-32%, tune_humanize=55-80%, tune_flex_tune=40-62%, tune_vibrato=75-92%, tune_amount=72-86%.\n";
-        p << "   - Modern R&B / Pop (Chris Grey, Weeknd, SZA, Drake, Ariana, Dua Lipa): tune_retune_speed=32-52%, tune_humanize=38-58%, tune_flex_tune=25-40%, tune_vibrato=55-75%, tune_amount=84-94%.\n";
-        p << "   - Melodic Trap / Hard-Tune (Travis Scott, Don Toliver, Juice WRLD, XXXTENTACION 2018, Future, Uzi): tune_retune_speed=68-94%, tune_humanize=10-22%, tune_flex_tune=6-16%, tune_vibrato=18-35%, tune_amount=94-100%.\n";
+        p << "   - Organic/acoustic/ballad singers (XXXTENTACION 2017, Alex Warren, Faouzia, Laufey, Billie, Adele): tune_retune_speed=12-32%, tune_humanize=55-82%, tune_flex_tune=40-64%, tune_vibrato=75-92%, tune_amount=68-86%.\n";
+        p << "   - Modern R&B / Pop (JVKE, Bryant Barnes, Chris Grey, Weeknd, SZA, Drake, Ariana, Dua Lipa): tune_retune_speed=32-52%, tune_humanize=38-58%, tune_flex_tune=25-40%, tune_vibrato=55-76%, tune_amount=84-94%.\n";
+        p << "   - Melodic Trap / Hard-Tune (Travis Scott, Don Toliver, Juice WRLD, XXXTENTACION 2018, Feid, Future): tune_retune_speed=68-94%, tune_humanize=10-22%, tune_flex_tune=6-16%, tune_vibrato=18-35%, tune_amount=94-100%.\n";
         p << "   - Respect singer's natural vibratoDepthCents and set tune_voice_type based on detected voice register.\n";
-        p << "4. ARTIST / ERA / SPATIAL SONIC SIGNATURES:\n";
-        p << "   - XXXTENTACION (2016 Raw): aggressive raw overdrive/distortion, FET comp, gritty 2.4kHz push, minimal/off tune.\n";
-        p << "   - XXXTENTACION (2017 '17'): lo-fi acoustic intimacy, Tube EQ, 13.5kHz roll-off, Vintage reverb, Lo-Fi Tape FX, gentle 18% tune with 70% humanize.\n";
-        p << "   - XXXTENTACION (2018 '?'): polished modern emo-trap, Modern EQ, Punch comp, Dark Hall, synced 1/4 delay, 64% tune.\n";
-        p << "   - Chris Grey: dark moody cinematic alt-R&B, Classic EQ, warm high-cut ~15.8k, Silk comp, Tape 28%, Dark Hall + Chorus.\n";
-        p << "   - Alex Warren: warm emotional pop-anthem ballad, Natural EQ, Smooth comp + Glue, Clear Hall, expressive 28% tune.\n";
-        p << "   - Faouzia: powerhouse cinematic pop, Clarity EQ, surgical de-esser, Silk comp + Glue, sparkling Bright Hall + Air, 85% vibrato preservation.\n";
-        p << "   - Background Vocals / Harmonies: softer mid focus (1.8k cut), silky highs, lush Chorus/Widener, wider/longer Chamber reverb.\n";
-        p << "   - Single-ear / Panning: 'ouvido esquerdo'/'left ear' -> global_pan=-100; 'ouvido direito'/'right ear' -> global_pan=+100; 'centrar' -> global_pan=0.\n";
-        p << "5. Key/Scale rules: if the user names a key/scale (e.g. 'em F# menor', 'harmonic minor', 'blues'), set tune_key and tune_scale accordingly. Otherwise, if Vocal Profile has keyConfidence > 0.35, set tune_key/tune_scale to match.\n";
+        p << "4. KEY ARTIST / ERA SIGNATURES:\n";
+        p << "   - JVKE (Golden Hour / Falling In Love): bright piano-pop Clarity sheen, 34% Air, Sparkle/Bright Hall reverb, optional subtle +1 Oct shimmer, Silk/Punch comp, 36-48% tune.\n";
+        p << "   - Bryant Barnes (Rather Pretend / Nocturnal): velvety intimate chest R&B, Classic/Contour warm EQ ~15.5k rolloff, Silk comp + 28% Tape, Dark Hall/Chamber + subtle Chorus.\n";
+        p << "   - Era nuance: Weeknd 2011 (dark hazy long reverb + delay), 2016 (crisp Uptown), 2020 (80s chorus neon); Drake 2011 (submerged 8.8k LPF), 2015 (dry punch), 2023 (gloss); Travis 2015 (gritty tube), 2018 (vast psyche space); Billie 2019 (subby dry whisper), 2024 (cinematic chamber).\n";
+        p << "   - Single-ear / Panning: 'ouvido esquerdo'/'left ear'/'oído izquierdo' -> global_pan=-100; 'ouvido direito'/'right ear' -> global_pan=+100.\n";
+        p << "5. Key/Scale rules: if user names a key/scale (e.g. 'em F# menor', 'harmonic minor', 'blues'), set tune_key/tune_scale. Else if Vocal Profile has keyConfidence > 0.35, match detected key.\n";
         p << "6. Never set master_bypass=true unless requested. Keep reply brief (1-2 friendly sentences in the user's language) with a concise preset_name.\n\n";
 
         p << "AVAILABLE PARAMETERS (ONLY output keys from this list, with exact values/choices):\n";
@@ -101,9 +105,28 @@ public:
 
     static juce::String buildUserPrompt(const juce::String& userRequest,
                                         const VocalProfile& profile,
-                                        const juce::AudioProcessorValueTreeState& apvts)
+                                        const juce::AudioProcessorValueTreeState& apvts,
+                                        const std::vector<ConversationTurn>& history = {},
+                                        int uiLangIdx = -1)
     {
+        const int langIdx = (uiLangIdx >= 0) ? uiLangIdx : voxcraft::i18n::getActiveLanguage();
         juce::String u;
+        u << "USER INTERFACE LANGUAGE HINT: " << voxcraft::u8(voxcraft::i18n::getLanguageDisplayName(langIdx))
+          << " (Match user's prompt language; default to UI language if ambiguous.)\n\n";
+
+        if (! history.empty())
+        {
+            u << "RECENT CONVERSATION CONTEXT:\n";
+            const size_t start = (history.size() > 3) ? (history.size() - 3) : 0;
+            for (size_t i = start; i < history.size(); ++i)
+            {
+                u << "- User asked: \"" << history[i].userPrompt << "\"\n";
+                if (history[i].assistantReply.isNotEmpty())
+                    u << "  Assistant replied: \"" << history[i].assistantReply.substring(0, 140) << "\"\n";
+            }
+            u << "\n";
+        }
+
         u << "USER REQUEST:\n" << userRequest.trim() << "\n\n";
         u << "MEASURED VOCAL PROFILE:\n" << profile.describeForAI() << "\n\n";
         u << "CURRENT PLUGIN SETTINGS (JSON):\n";

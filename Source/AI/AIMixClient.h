@@ -105,6 +105,7 @@ public:
     bool isBusy() const noexcept { return busy.load(std::memory_order_relaxed); }
 
     void cancelPending();
+    void clearHistory();
 
     void requestMixAsync(const juce::String& userPrompt,
                          const VocalProfile& profile,
@@ -126,8 +127,13 @@ private:
                                  int& outHttpStatus,
                                  const std::atomic<bool>& cancelFlag);
 
+    void recordHistoryTurn(const juce::String& prompt, const juce::String& reply);
+
     mutable std::mutex configMutex;
     AIConfig config;
+
+    mutable std::mutex historyMutex;
+    std::vector<ConversationTurn> recentHistory;
 
     std::atomic<bool> busy { false };
     std::atomic<bool> cancelRequested { false };
