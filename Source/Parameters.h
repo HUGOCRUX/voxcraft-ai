@@ -48,6 +48,7 @@ namespace ids
     inline constexpr const char* inputGain       = "input_gain";
     inline constexpr const char* outputGain      = "output_gain";
     inline constexpr const char* globalMix       = "global_mix";
+    inline constexpr const char* recMuteMode     = "rec_mute_mode";
 
     inline constexpr const char* tuneOn          = "tune_on";
     inline constexpr const char* tuneMode        = "tune_mode";
@@ -102,6 +103,7 @@ namespace ids
     inline constexpr const char* delayFeedback   = "delay_feedback";
     inline constexpr const char* delayTone       = "delay_tone";
     inline constexpr const char* spaceDuck       = "space_duck";
+    inline constexpr const char* delayDuck       = "delay_duck";
 
     inline constexpr const char* fxOn            = "fx_on";
     inline constexpr const char* fx1Type         = "fx1_type";
@@ -115,6 +117,12 @@ namespace ids
 inline const std::vector<const char*>& tuneModeChoices()
 {
     static const std::vector<const char*> c { "Live", "Studio" };
+    return c;
+}
+
+inline const std::vector<const char*>& recMuteChoices()
+{
+    static const std::vector<const char*> c { "Off", "Auto Rec", "Mute Live" };
     return c;
 }
 
@@ -192,24 +200,25 @@ inline const std::vector<const char*>& fxTypeChoices()
 inline const std::vector<ParamSpec>& getAllSpecs()
 {
     static const std::vector<ParamSpec> specs = {
-        // Global (6)
+        // Global (7)
         { ids::masterBypass, "Master Bypass", "Global", ParamKind::Bool,  0.0f,   1.0f,  0.0f,   1.0f, "",  {}, "Bypass entire vocal chain to latency-aligned dry vocal" },
         { ids::autoGain,     "Auto Gain",     "Global", ParamKind::Bool,  0.0f,   1.0f,  0.0f,   1.0f, "",  {}, "Enable calibrated post-recording Auto-Gain input/output leveling" },
         { ids::globalPan,    "Pan",           "Global", ParamKind::Float,-100.0f, 100.0f, 0.0f,   1.0f, "%", {}, "Stereo pan: -100%=Left Ear Only, 0%=Center, +100%=Right Ear Only" },
         { ids::inputGain,    "Input Gain",    "Global", ParamKind::Float,-24.0f,  24.0f, 0.0f,   1.0f, "dB",{}, "Input trim in dB" },
         { ids::outputGain,   "Output Gain",   "Global", ParamKind::Float,-24.0f,  24.0f, 0.0f,   1.0f, "dB",{}, "Output trim in dB" },
         { ids::globalMix,    "Mix",           "Global", ParamKind::Float,  0.0f, 100.0f, 100.0f, 1.0f, "%", {}, "Global dry/wet parallel mix %" },
+        { ids::recMuteMode,  "Rec Mute",      "Global", ParamKind::Choice, 0.0f,   2.0f,   0.0f, 1.0f, "",  recMuteChoices(), "Mute live vocal monitoring while recording; auto-unmutes during playback" },
 
         // Tune (16)
         { ids::tuneOn,          "Tune Active",     "Tune", ParamKind::Bool,   0.0f, 1.0f,    1.0f,  1.0f, "",   {}, "Enable pitch correction" },
-        { ids::tuneMode,        "Tune Mode",       "Tune", ParamKind::Choice, 0.0f, 1.0f,    1.0f,  1.0f, "",   tuneModeChoices(), "Live (low latency recording) or Studio (HQ post-recording & live)" },
+        { ids::tuneMode,        "Tune Mode",       "Tune", ParamKind::Choice, 0.0f, 1.0f,    1.0f,  1.0f, "",   tuneModeChoices(), "Live (ultra-low latency) or Studio (HQ post-recording & live)" },
         { ids::tuneKey,         "Key",             "Tune", ParamKind::Choice, 0.0f, 11.0f,   0.0f,  1.0f, "",   keyChoices(), "Musical root note C..B" },
         { ids::tuneScale,       "Scale",           "Tune", ParamKind::Choice, 0.0f, 10.0f,   0.0f,  1.0f, "",   scaleChoices(), "Musical scale (11 options including Custom piano mask)" },
         { ids::tuneRetuneSpeed, "Retune Speed",    "Tune", ParamKind::Float,  0.0f, 100.0f,  28.0f, 1.0f, "%",  {}, "0%=transparent natural, 100%=tight modern pitch lock" },
         { ids::tuneHumanize,    "Humanize",        "Tune", ParamKind::Float,  0.0f, 100.0f,  48.0f, 1.0f, "%",  {}, "Natural transition softening on sustained notes %" },
         { ids::tuneFlexTune,    "Flex-Tune",       "Tune", ParamKind::Float,  0.0f, 100.0f,  35.0f, 1.0f, "%",  {}, "Allow expressive vocal scoops and subtle vibrato near target note %" },
         { ids::tuneVibrato,     "Natural Vibrato", "Tune", ParamKind::Float,  0.0f, 100.0f,  65.0f, 1.0f, "%",  {}, "Preserve natural singer vibrato modulation %" },
-        { ids::tuneAmount,      "Correction Mix",  "Tune", ParamKind::Float,  0.0f, 100.0f,  85.0f, 1.0f, "%",  {}, "Wet blend of pitch correction %" },
+        { ids::tuneAmount,      "Tune Intensity",  "Tune", ParamKind::Float,  0.0f, 100.0f, 100.0f, 1.0f, "%",  {}, "Pitch correction pull strength % (100% series, zero dry/wet phasing)" },
         { ids::tuneFormant,     "Voice Formant",   "Tune", ParamKind::Float,-12.0f, 12.0f,   0.0f,  1.0f, "st", {}, "Formant character shift (-12..+12 semitones)" },
         { ids::tuneDetune,      "Detune",          "Tune", ParamKind::Float,-50.0f, 50.0f,   0.0f,  1.0f, "ct", {}, "Fine reference pitch offset in cents (-50..+50)" },
         { ids::tuneVoiceType,   "Voice Type",      "Tune", ParamKind::Choice, 0.0f, 3.0f,    0.0f,  1.0f, "",   voiceTypeChoices(), "Detector register: Auto, Soprano, Alto/Tenor, or Low Male" },
@@ -246,7 +255,7 @@ inline const std::vector<ParamSpec>& getAllSpecs()
         { ids::tapeAmount,    "Tape",            "Dynamics", ParamKind::Float,  0.0f, 100.0f, 15.0f, 1.0f, "%", {}, "Warmth & thickness tape saturation %" },
         { ids::exciterAmount, "Exciter",         "Dynamics", ParamKind::Float,  0.0f, 100.0f, 18.0f, 1.0f, "%", {}, "Upper-mid harmonic presence %" },
 
-        // Space (11)
+        // Space (12)
         { ids::spaceOn,       "Space Active",   "Space", ParamKind::Bool,   0.0f,   1.0f,   1.0f,  1.0f, "",  {}, "Enable reverb & delay" },
         { ids::reverbType,    "Reverb Type",    "Space", ParamKind::Choice, 0.0f,   13.0f,  1.0f,  1.0f, "",  reverbTypeChoices(), "14 reverb algorithms" },
         { ids::reverbMix,     "Reverb Mix",     "Space", ParamKind::Float,  0.0f,   100.0f, 18.0f, 1.0f, "%", {}, "Reverb wet mix %" },
@@ -257,7 +266,8 @@ inline const std::vector<ParamSpec>& getAllSpecs()
         { ids::delayMix,      "Delay Mix",      "Space", ParamKind::Float,  0.0f,   100.0f, 14.0f, 1.0f, "%", {}, "Delay wet mix %" },
         { ids::delayFeedback, "Delay Feedback", "Space", ParamKind::Float,  0.0f,   85.0f,  28.0f, 1.0f, "%", {}, "Delay repeats %" },
         { ids::delayTone,     "Delay Tone",     "Space", ParamKind::Float,  -100.0f,100.0f, -15.0f,1.0f, "%", {}, "Delay filter: -100%=dark lo-fi, +100%=bright" },
-        { ids::spaceDuck,     "Space Duck",     "Space", ParamKind::Float,  0.0f,   100.0f, 35.0f, 1.0f, "%", {}, "Ducks reverb/delay while singing" },
+        { ids::spaceDuck,     "Reverb Duck",    "Space", ParamKind::Float,  0.0f,   100.0f, 35.0f, 1.0f, "%", {}, "Ducks reverb tail while singing" },
+        { ids::delayDuck,     "Delay Duck",     "Space", ParamKind::Float,  0.0f,   100.0f, 45.0f, 1.0f, "%", {}, "Ducks delay repeats while singing" },
 
         // FX (7)
         { ids::fxOn,         "FX Active",    "FX", ParamKind::Bool,   0.0f, 1.0f,   0.0f,  1.0f, "", {}, "Enable dual FX rack" },

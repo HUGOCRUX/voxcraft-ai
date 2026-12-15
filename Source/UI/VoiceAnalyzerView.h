@@ -4,12 +4,15 @@
 #include "../PluginProcessor.h"
 #include "../Settings/Localization.h"
 #include <juce_gui_basics/juce_gui_basics.h>
+#include <algorithm>
 #include <array>
+#include <cmath>
 
 namespace voxcraft::ui
 {
 
-// Dedicated Voice DNA + Post-Recording Full-Track Auto-Gain Calibrator screen
+// CRT Voice DNA Scanner + Post-Recording EBU R128 Auto-Gain Stage
+// Voice DNA NEVER overwrites Tune Key automatically; user can apply suggested key manually or use Tune AUTO-KEY (5s).
 class VoiceAnalyzerView : public juce::Component,
                           private juce::Timer
 {
@@ -17,346 +20,317 @@ public:
     explicit VoiceAnalyzerView(VoxCraftAudioProcessor& proc)
         : processor(proc)
     {
-        // --- Voice DNA Buttons ---
-        startScanBtn.onClick = [this]
+        scanBtn.onClick = [this]
         {
-            auto& an = processor.getVocalAnalyzer();
-            if (an.getScanState() == voxcraft::ai::ScanState::Scanning)
+            const auto st = processor.getVocalAnalyzer().getScanState();
+            if (st == voxcraft::ai::ScanState::Scanning)
             {
-                if (! an.finishScanNow())
-                    an.cancelGuidedScan();
-                else if (processor.getPluginSettings().get().autoApplyDetectedKey)
-                    processor.applyDetectedKeyToTune();
+                processor.getVocalAnalyzer().finishScanNow();
             }
             else
             {
                 const float dur = processor.getPluginSettings().get().voiceScanDurationSec;
-                processor.getVocalChain().resetPitchHistory();
-                an.startGuidedScan(dur);
+                processor.getVocalAnalyzer().startGuidedScan(dur);
+                autoCalibratedHint = false;
             }
-            refreshControls();
+            refreshButtons();
+            repaint();
         };
-        addAndMakeVisible(startScanBtn);
+        addAndMakeVisible(scanBtn);
 
         applyKeyBtn.onClick = [this]
         {
-            processor.applyDetectedKeyToTune();
-            refreshControls();
+            const auto prof = processor.getVocalAnalyzer().getProfile();
+            if (prof.hasSignal)
+            {
+                processor.applyDetectedKeyToTune();
+                manualKeyAppliedFlash = 1.6f;
+                repaint();
+            }
         };
         addAndMakeVisible(applyKeyBtn);
 
-        resetScanBtn.onClick = [this]
+        autoGainBtn.onClick = [this]
         {
-            processor.getVocalAnalyzer().reset();
-            processor.getVocalChain().resetPitchHistory();
-            refreshControls();
-        };
-        addAndMakeVisible(resetScanBtn);
-
-        // --- Post-Recording Auto-Gain Calibrator Buttons ---
-        agScanBtn.onClick = [this]
-        {
-            const auto st = processor.getVocalChain().getAutoGainState();
-            if (st == voxcraft::dsp::AutoGainScanState::Measuring)
-                processor.finalizeAutoGainCalibration();
-            else
-                processor.startAutoGainCalibration();
-            refreshControls();
-        };
-        addAndMakeVisible(agScanBtn);
-
-        agApplyBtn.onClick = [this]
-        {
-            const auto st = processor.getVocalChain().getAutoGainState();
-            if (st == voxcraft::dsp::AutoGainScanState::Measuring)
-                processor.finalizeAutoGainCalibration();
-            else if (auto* p = processor.getAPVTS().getParameter(voxcraft::params::ids::autoGain))
+            if ((processor.getVocalChain().getAutoGainState() == voxcraft::dsp::AutoGainScanState::Measuring))
             {
-                p->beginChangeGesture();
-                p->setValueNotifyingHost(1.0f);
-                p->endChangeGesture();
+                processor.finalizeAutoGainCalibration();
             }
-            refreshControls();
+            else
+            {
+                processor.startAutoGainCalibration();
+            }
+            refreshButtons();
+            repaint();
         };
-        addAndMakeVisible(agApplyBtn);
+        addAndMakeVisible(autoGainBtn);
 
-        agResetBtn.onClick = [this]
+        resetGainBtn.onClick = [this]
         {
             processor.resetAutoGainCalibration();
-            refreshControls();
+            refreshButtons();
+            repaint();
         };
-        addAndMakeVisible(agResetBtn);
+        addAndMakeVisible(resetGainBtn);
 
         refreshLocalizedStrings();
-        startTimerHz(20);
+        syncThemeColours();
+        startTimerHz(24);
     }
 
-    ~VoiceAnalyzerView() override { stopTimer(); }
+    ~VoiceAnalyzerView() override
+    {
+        stopTimer();
+    }
 
     void refreshLocalizedStrings()
     {
-        refreshControls();
+        refreshButtons();
+        repaint();
+    }
+
+    void syncThemeColours()
+    {
+        const auto th = currentTheme();
+        scanBtn.setColour(juce::TextButton::buttonColourId, th.accentTune.withAlpha(0.28f));
+        scanBtn.setColour(juce::TextButton::textColourOffId, th.accentTune.brighter(0.35f));
+        applyKeyBtn.setColour(juce::TextButton::buttonColourId, th.accentAI.withAlpha(0.26f));
+        applyKeyBtn.setColour(juce::TextButton::textColourOffId, th.accentAI.brighter(0.35f));
+        autoGainBtn.setColour(juce::TextButton::buttonColourId, th.accentClean.withAlpha(0.28f));
+        autoGainBtn.setColour(juce::TextButton::textColourOffId, th.accentClean.brighter(0.35f));
+        resetGainBtn.setColour(juce::TextButton::buttonColourId, th.bgElevated);
+        resetGainBtn.setColour(juce::TextButton::textColourOffId, th.textMuted);
         repaint();
     }
 
     void paint(juce::Graphics& g) override
     {
         const auto th = currentTheme();
-        auto area = getLocalBounds().reduced(10, 6).toFloat();
+        auto b = getLocalBounds().toFloat().reduced(8.0f, 4.0f);
 
-        auto topCard = area.removeFromTop(area.getHeight() * 0.56f);
-        area.removeFromTop(8.0f);
-        auto botCard = area;
+        auto topCard = b.removeFromTop(b.getHeight() * 0.57f);
+        b.removeFromTop(8.0f);
+        auto botCard = b;
 
         drawGlassCard(g, topCard, 12.0f, th.accentTune, false);
-        drawGlassCard(g, botCard, 12.0f, th.accentAI, false);
+        drawGlassCard(g, botCard, 12.0f, th.accentClean, false);
 
         const auto prof = processor.getVocalAnalyzer().getProfile();
-        const auto agRep = processor.getVocalChain().getAutoGainReport();
+        const auto scanState = processor.getVocalAnalyzer().getScanState();
 
-        // ==================== TOP CARD: VOICE DNA ====================
-        auto tIn = topCard.reduced(12.0f, 8.0f);
-        auto tHdr = tIn.removeFromTop(26.0f);
-        g.setColour(th.accentTune);
+        // ---- TOP CARD: VOICE DNA TIMBRE & RANGE ----
+        auto tIn = topCard.reduced(14.0f, 10.0f);
+        auto tHdr = tIn.removeFromTop(22.0f);
+        g.setColour(th.accentTune.brighter(0.25f));
         g.setFont(makeFont(12.2f, true));
-        g.drawText(voxcraft::i18n::tr(voxcraft::i18n::StrId::dnaTitle), tHdr.removeFromLeft(280.0f), juce::Justification::left);
+        g.drawText(voxcraft::i18n::tr(voxcraft::i18n::StrId::dnaTitle),
+                   tHdr.removeFromLeft(tHdr.getWidth() * 0.65f).toNearestInt(), juce::Justification::centredLeft);
 
-        tIn.removeFromTop(6.0f);
-
-        // 10-Band Voice DNA Fingerprint Bars (Left half)
-        auto leftDna = tIn.removeFromLeft(tIn.getWidth() * 0.48f);
-        tIn.removeFromLeft(10.0f);
-        auto rightStats = tIn;
-
-        g.setColour(th.bgInput);
-        g.fillRoundedRectangle(leftDna, 9.0f);
-        g.setColour(th.border);
-        g.drawRoundedRectangle(leftDna, 9.0f, 1.0f);
-
-        auto dnaPlot = leftDna.reduced(8.0f, 6.0f);
-        g.setColour(th.textMuted);
-        g.setFont(makeFont(9.2f, true));
-        g.drawText(voxcraft::i18n::tr(voxcraft::i18n::StrId::dnaSpectralProfile), dnaPlot.removeFromTop(14.0f), juce::Justification::left);
-        dnaPlot.removeFromTop(4.0f);
-
-        static constexpr std::array<const char*, 10> bNames { "Sub", "Chest", "Mud", "L-Mid", "Nasal", "Mid", "Pres", "Harsh", "Sib", "Air" };
-        auto lblRow = dnaPlot.removeFromBottom(13.0f);
-        const float bw = dnaPlot.getWidth() / 10.0f;
-        for (int i = 0; i < 10; ++i)
+        if (scanState == voxcraft::ai::ScanState::Scanning)
         {
-            const float val01 = prof.hasSignal ? prof.dnaBands01[static_cast<size_t>(i)] : 0.14f;
-            const float bh = dnaPlot.getHeight() * val01;
-            juce::Rectangle<float> bar(dnaPlot.getX() + static_cast<float>(i) * bw + 3.0f,
-                                       dnaPlot.getBottom() - bh, bw - 6.0f, bh);
-
-            const bool problem = (i == 2 && prof.mudDb > 2.8f) || (i == 4 && prof.nasalDb > 2.2f)
-                              || (i == 7 && prof.harshDb > 1.8f) || (i == 8 && prof.sibilanceDb > -4.5f);
-            const auto barCol = ! prof.hasSignal ? th.textDim.withAlpha(0.35f)
-                              : (problem ? th.amberWarn : th.accentTune);
-            g.setColour(barCol.withAlpha(0.24f));
-            g.fillRoundedRectangle(bar.expanded(1.0f, 0.0f), 4.0f);
-            g.setColour(barCol.withAlpha(0.90f));
-            g.fillRoundedRectangle(bar, 3.5f);
-
-            g.setColour(problem ? th.amberWarn : th.textDim);
-            g.setFont(makeFont(8.2f, problem));
-            g.drawText(bNames[static_cast<size_t>(i)],
-                       static_cast<int>(lblRow.getX() + static_cast<float>(i) * bw),
-                       static_cast<int>(lblRow.getY()), static_cast<int>(bw), 13,
-                       juce::Justification::centred);
-        }
-
-        // Diagnostic 6 pills grid (Right half)
-        const auto& keys = voxcraft::params::keyChoices();
-        const juce::String keyTxt = (prof.hasSignal && prof.keyConfidence > 0.25f)
-            ? (juce::String(keys[static_cast<size_t>(std::clamp(prof.detectedKey, 0, 11))])
-               + (prof.detectedScale == 1 ? " Maj" : " Min")
-               + " (" + juce::String(static_cast<int>(prof.keyConfidence * 100.0f)) + "%)")
-            : "--";
-
-        const juce::String regTxt = prof.hasSignal
-            ? (prof.registerLabel + (prof.rangeLabel.isNotEmpty() ? (" [" + prof.rangeLabel + "]") : ""))
-            : voxcraft::i18n::tr(voxcraft::i18n::StrId::dnaNoSignal);
-        const juce::String stabTxt = prof.hasSignal
-            ? (juce::String(static_cast<int>(prof.pitchStabilityPct)) + "% | Vib ~" + juce::String(static_cast<int>(prof.vibratoDepthCents)) + "ct")
-            : "--";
-        const juce::String timbTxt = prof.hasSignal
-            ? (prof.timbreLabel + " (" + juce::String(static_cast<int>(prof.spectralCentroidHz)) + "Hz)")
-            : "--";
-        const juce::String snrTxt = prof.hasSignal
-            ? ("SNR " + juce::String(prof.snrDb, 0) + " dB | " + juce::String(prof.noiseFloorDb, 0) + " dB")
-            : "--";
-        const juce::String resTxt = prof.hasSignal
-            ? ("Sib " + juce::String(prof.sibilancePeakHz / 1000.0f, 1) + "k | Mud " + juce::String(static_cast<int>(prof.mudPeakHz)) + "Hz")
-            : "--";
-
-        struct StatCell { juce::String k; juce::String v; juce::Colour c; };
-        std::array<StatCell, 6> cells {{
-            { voxcraft::i18n::tr(voxcraft::i18n::StrId::dnaStatReg),   regTxt,  th.accentTune },
-            { voxcraft::i18n::tr(voxcraft::i18n::StrId::dnaStatKey),   keyTxt,  th.accentAI },
-            { voxcraft::i18n::tr(voxcraft::i18n::StrId::dnaStatStab),  stabTxt, th.accentClean },
-            { voxcraft::i18n::tr(voxcraft::i18n::StrId::dnaStatTimb),  timbTxt, th.accentTone },
-            { voxcraft::i18n::tr(voxcraft::i18n::StrId::dnaStatSnr),   snrTxt,  prof.snrDb < 28.0f && prof.hasSignal ? th.amberWarn : th.accentAI },
-            { voxcraft::i18n::tr(voxcraft::i18n::StrId::dnaStatPeaks), resTxt,  th.accentFx }
-        }};
-
-        const float cw = (rightStats.getWidth() - 6.0f) * 0.5f;
-        const float ch = (rightStats.getHeight() - 8.0f) / 3.0f;
-        for (size_t i = 0; i < cells.size(); ++i)
-        {
-            const int r = static_cast<int>(i / 2);
-            const int c = static_cast<int>(i % 2);
-            juce::Rectangle<float> box(rightStats.getX() + static_cast<float>(c) * (cw + 6.0f),
-                                       rightStats.getY() + static_cast<float>(r) * (ch + 4.0f), cw, ch);
-            g.setColour(th.bgInput);
-            g.fillRoundedRectangle(box, 8.0f);
-            g.setColour(cells[i].c.withAlpha(0.75f));
-            g.fillEllipse(box.getX() + 7.0f, box.getCentreY() - 2.5f, 5.0f, 5.0f);
-            g.setColour(th.textDim);
-            g.setFont(makeFont(8.2f, true));
-            g.drawText(cells[i].k, static_cast<int>(box.getX()) + 16, static_cast<int>(box.getY()) + 2,
-                       static_cast<int>(box.getWidth()) - 19, 11, juce::Justification::left);
-            g.setColour(th.textMain);
+            g.setColour(th.amberWarn);
             g.setFont(makeFont(10.0f, true));
-            g.drawText(cells[i].v, static_cast<int>(box.getX()) + 16, static_cast<int>(box.getY()) + 13,
-                       static_cast<int>(box.getWidth()) - 19, 15, juce::Justification::left, true);
+            g.drawText(juce::String(prof.analyzedSeconds, 1) + " / " + juce::String(prof.scanTargetSeconds, 0) + " s",
+                       tHdr.toNearestInt(), juce::Justification::centredRight);
+        }
+        else if (prof.hasSignal)
+        {
+            g.setColour(th.accentClean.brighter(0.2f));
+            g.setFont(makeFont(10.0f, true));
+            g.drawText(prof.registerLabel + "  (" + prof.rangeLabel + ")",
+                       tHdr.toNearestInt(), juce::Justification::centredRight);
         }
 
-        // ==================== BOTTOM CARD: POST-RECORDING AUTO-GAIN ====================
-        auto bIn = botCard.reduced(12.0f, 8.0f);
-        auto bHdr = bIn.removeFromTop(26.0f);
-        g.setColour(th.accentAI);
-        g.setFont(makeFont(12.0f, true));
-        g.drawText(voxcraft::i18n::tr(voxcraft::i18n::StrId::agTitle), bHdr.removeFromLeft(280.0f), juce::Justification::left);
+        tIn.removeFromTop(4.0f);
+        // Reserve space for action buttons row at bottom of top card
+        tIn.removeFromBottom(32.0f);
 
-        bIn.removeFromTop(3.0f);
-        const bool isMeas = (agRep.state == voxcraft::dsp::AutoGainScanState::Measuring);
-        const bool isApp  = agRep.hasValidMeasurement && (processor.getAPVTS().getRawParameterValue(voxcraft::params::ids::autoGain)->load() >= 0.5f);
-
-        const juce::String statusLine = isMeas
-            ? voxcraft::i18n::tr(voxcraft::i18n::StrId::agStatusMeasuring)
-            : (agRep.hasValidMeasurement
-                ? voxcraft::i18n::tr(voxcraft::i18n::StrId::agStatusReady)
-                : voxcraft::i18n::tr(voxcraft::i18n::StrId::agStatusIdle));
-        g.setColour(isMeas ? th.amberWarn : (isApp ? th.accentAI : th.textMuted));
-        g.setFont(makeFont(10.0f, isMeas || isApp));
-        g.drawText(statusLine, bIn.removeFromTop(16.0f), juce::Justification::left, true);
-        bIn.removeFromTop(6.0f);
-
-        const auto cfg = processor.getPluginSettings().get();
-        const float boxW = (bIn.getWidth() - 18.0f) / 4.0f;
-        struct AgTile { juce::String title; juce::String value; juce::Colour col; };
-        std::array<AgTile, 4> tiles {{
-            { voxcraft::i18n::tr(voxcraft::i18n::StrId::agMetricRawLufs),
-              agRep.measuredSec > 0.1f ? (juce::String(agRep.rawRmsDb, 1) + " dB / Pk " + juce::String(agRep.rawPeakDb, 1)) : "--",
-              th.textMain },
-            { voxcraft::i18n::tr(voxcraft::i18n::StrId::agMetricInTrim),
-              agRep.hasValidMeasurement ? ((agRep.appliedInTrimDb >= 0 ? "+" : "") + juce::String(agRep.appliedInTrimDb, 1) + " dB") : "--",
-              th.accentTune },
-            { voxcraft::i18n::tr(voxcraft::i18n::StrId::agMetricOutTrim),
-              agRep.hasValidMeasurement ? ((agRep.appliedOutTrimDb >= 0 ? "+" : "") + juce::String(agRep.appliedOutTrimDb, 1) + " dB") : "--",
-              th.accentTone },
-            { voxcraft::i18n::tr(voxcraft::i18n::StrId::agMetricEstFinal),
-              agRep.measuredSec > 0.1f
-                  ? (juce::String(agRep.postLufs, 1) + " -> " + juce::String(cfg.targetLufs, 0) + " LUFS (" + juce::String(agRep.measuredSec, 1) + "s)")
-                  : (juce::String(cfg.targetLufs, 0) + " LUFS / " + juce::String(cfg.truePeakCeilingDb, 1) + " dBTP"),
-              isApp ? th.accentAI : (isMeas ? th.amberWarn : th.textDim) }
-        }};
-
-        for (size_t i = 0; i < tiles.size(); ++i)
+        // Progress bar during scan
+        if (scanState == voxcraft::ai::ScanState::Scanning)
         {
-            juce::Rectangle<float> r(bIn.getX() + static_cast<float>(i) * (boxW + 6.0f), bIn.getY(), boxW, bIn.getHeight());
-            g.setColour(th.bgInput);
-            g.fillRoundedRectangle(r, 8.5f);
-            g.setColour((isApp && i == 3) ? th.accentAI.withAlpha(0.85f) : th.border);
-            g.drawRoundedRectangle(r, 8.5f, 1.0f);
+            auto bar = tIn.removeFromTop(10.0f).reduced(2.0f, 1.0f);
+            g.setColour(th.bgDeep);
+            g.fillRoundedRectangle(bar, 4.0f);
+            g.setColour(th.amberWarn);
+            g.fillRoundedRectangle(bar.withWidth(bar.getWidth() * std::clamp(prof.scanProgress01, 0.0f, 1.0f)), 4.0f);
+            tIn.removeFromTop(6.0f);
+        }
 
+        // Telemetry metric pills (2 rows x 3 columns)
+        const int cols = 3;
+        const float gap = 6.0f;
+        const float cw = (tIn.getWidth() - gap * (cols - 1)) / cols;
+        const float ch = std::max(28.0f, (tIn.getHeight() - gap) * 0.5f);
+
+        auto drawMetric = [&](int idx, const juce::String& title, const juce::String& val, juce::Colour accent)
+        {
+            const int r = idx / cols;
+            const int c = idx % cols;
+            auto box = juce::Rectangle<float>(tIn.getX() + c * (cw + gap), tIn.getY() + r * (ch + gap), cw, ch);
+            g.setColour(th.bgInput.withAlpha(0.82f));
+            g.fillRoundedRectangle(box, 7.5f);
+            g.setColour(th.border.withAlpha(0.75f));
+            g.drawRoundedRectangle(box, 7.5f, 0.9f);
+
+            auto bi = box.reduced(8.0f, 3.0f);
             g.setColour(th.textDim);
             g.setFont(makeFont(8.4f, true));
-            g.drawText(tiles[i].title, static_cast<int>(r.getX()) + 8, static_cast<int>(r.getY()) + 6,
-                       static_cast<int>(r.getWidth()) - 16, 12, juce::Justification::left);
+            g.drawText(title, bi.removeFromTop(11.0f).toNearestInt(), juce::Justification::centredLeft, true);
 
-            g.setColour(tiles[i].col);
+            g.setColour(accent);
+            g.setFont(makeFont(10.6f, true));
+            g.drawText(val, bi.toNearestInt(), juce::Justification::centredLeft, true);
+        };
+
+        const auto& keyNames = voxcraft::params::keyChoices();
+        const juce::String sugKeyStr = prof.hasSignal
+            ? (juce::String(keyNames[static_cast<size_t>(std::clamp(prof.detectedKey, 0, 11))])
+               + (prof.detectedScale == 1 ? " Maj" : " Min")
+               + " (" + juce::String(static_cast<int>(std::round(prof.keyConfidence * 100.0f))) + "%)")
+            : "--";
+
+        drawMetric(0, "VOCAL REGISTER", prof.hasSignal ? (prof.registerLabel + " " + prof.rangeLabel) : "Waiting audio...", th.textMain);
+        drawMetric(1, "STABILITY / VIB", prof.hasSignal
+                                              ? (juce::String(static_cast<int>(std::round(prof.pitchStabilityPct))) + "%  /  "
+                                                 + juce::String(static_cast<int>(std::round(prof.vibratoDepthCents))) + " ct")
+                                              : "--", th.accentTune);
+        drawMetric(2, "SUGGESTED KEY (MANUAL)", sugKeyStr, manualKeyAppliedFlash > 0.0f ? th.accentClean : th.accentAI);
+
+        drawMetric(3, "SIBILANCE PEAK", prof.hasSignal
+                                             ? (juce::String(static_cast<int>(std::round(prof.sibilancePeakHz))) + " Hz ("
+                                                + juce::String(prof.sibilanceDb, 1) + " dB)")
+                                             : "--", th.accentFx);
+        drawMetric(4, "TONAL RESONANCE", prof.hasSignal
+                                              ? ("Mud " + juce::String(prof.mudDb, 1) + " | Nasal " + juce::String(prof.nasalDb, 1))
+                                              : "--", th.accentTone);
+        drawMetric(5, "NOISE FLOOR / SNR", prof.hasSignal
+                                                ? (juce::String(prof.noiseFloorDb, 0) + " dBFS | " + juce::String(prof.snrDb, 0) + " dB")
+                                                : "--", th.accentClean);
+
+        // ---- BOTTOM CARD: POST-RECORDING TRUE EBU R128 AUTO-GAIN ----
+        auto bIn = botCard.reduced(14.0f, 10.0f);
+        auto bHdr = bIn.removeFromTop(22.0f);
+        g.setColour(th.accentClean.brighter(0.25f));
+        g.setFont(makeFont(12.0f, true));
+        g.drawText(voxcraft::i18n::tr(voxcraft::i18n::StrId::agTitle),
+                   bHdr.removeFromLeft(bHdr.getWidth() * 0.65f).toNearestInt(), juce::Justification::centredLeft);
+
+        const auto rep = processor.getVocalChain().getAutoGainReport();
+        const bool isCal = (processor.getVocalChain().getAutoGainState() == voxcraft::dsp::AutoGainScanState::Measuring);
+        const juce::String statusBadge = isCal
+            ? "CALIBRATING... PLAY FULL VOCAL PASS"
+            : (rep.hasValidMeasurement
+                ? ("EBU R128 ACTIVE (" + juce::String(rep.measuredSec, 1) + "s)")
+                : "READY FOR POST-REC PASS");
+        g.setColour(isCal ? th.amberWarn : (rep.hasValidMeasurement ? th.accentClean : th.textMuted));
+        g.setFont(makeFont(9.5f, true));
+        g.drawText(statusBadge, bHdr.toNearestInt(), juce::Justification::centredRight);
+
+        bIn.removeFromTop(4.0f);
+        bIn.removeFromBottom(30.0f);
+
+        const float bw = (bIn.getWidth() - gap * 2.0f) / 3.0f;
+        auto drawAgBox = [&](int col, const juce::String& lbl, const juce::String& val, juce::Colour colAccent)
+        {
+            auto box = juce::Rectangle<float>(bIn.getX() + col * (bw + gap), bIn.getY(), bw, bIn.getHeight());
+            g.setColour(th.bgInput.withAlpha(0.82f));
+            g.fillRoundedRectangle(box, 7.5f);
+            g.setColour(th.border.withAlpha(0.75f));
+            g.drawRoundedRectangle(box, 7.5f, 0.9f);
+            auto bi = box.reduced(8.0f, 4.0f);
+            g.setColour(th.textDim);
+            g.setFont(makeFont(8.4f, true));
+            g.drawText(lbl, bi.removeFromTop(11.0f).toNearestInt(), juce::Justification::centredLeft, true);
+            g.setColour(colAccent);
             g.setFont(makeFont(10.8f, true));
-            g.drawText(tiles[i].value, static_cast<int>(r.getX()) + 8, static_cast<int>(r.getY()) + 22,
-                       static_cast<int>(r.getWidth()) - 16, 20, juce::Justification::left, true);
-        }
+            g.drawText(val, bi.toNearestInt(), juce::Justification::centredLeft, true);
+        };
+
+        const float targetLufs = processor.getPluginSettings().get().targetLufs;
+        drawAgBox(0, "MEASURED INPUT LUFS",
+                  rep.hasValidMeasurement ? (juce::String(rep.rawLufs, 1) + " LUFS -> " + juce::String(targetLufs, 0)) : "--",
+                  th.accentTune);
+        drawAgBox(1, "APPLIED IN / OUT TRIM",
+                  rep.hasValidMeasurement
+                      ? ((rep.appliedInTrimDb >= 0 ? "+" : "") + juce::String(rep.appliedInTrimDb, 1) + " / "
+                         + (rep.appliedOutTrimDb >= 0 ? "+" : "") + juce::String(rep.appliedOutTrimDb, 1) + " dB")
+                      : "0.0 / 0.0 dB",
+                  th.accentClean);
+        const float avgGrDb = processor.getVocalChain().getDynamicsModule().getAverageTotalGrDb();
+        drawAgBox(2, "HEADROOM / TRUE PEAK",
+                  rep.hasValidMeasurement
+                      ? ("Pk " + juce::String(rep.postPeakDb, 1) + " dBFS (GR " + juce::String(avgGrDb, 1) + " dB)")
+                      : juce::String(processor.getPluginSettings().get().truePeakCeilingDb, 1) + " dBTP Safe",
+                  th.amberWarn);
     }
 
     void resized() override
     {
-        auto area = getLocalBounds().reduced(10, 6);
-        auto topCard = area.removeFromTop(static_cast<int>(area.getHeight() * 0.56f));
-        area.removeFromTop(8);
-        auto botCard = area;
+        auto b = getLocalBounds().reduced(8, 4);
+        auto topCard = b.removeFromTop(static_cast<int>(b.getHeight() * 0.57f)).reduced(14, 10);
+        b.removeFromTop(8);
+        auto botCard = b.reduced(14, 10);
 
-        auto tHdr = topCard.reduced(12, 8).removeFromTop(26);
-        tHdr.removeFromLeft(275);
-        resetScanBtn.setBounds(tHdr.removeFromRight(62));
-        tHdr.removeFromRight(5);
-        applyKeyBtn.setBounds(tHdr.removeFromRight(142));
-        tHdr.removeFromRight(5);
-        startScanBtn.setBounds(tHdr.removeFromRight(148));
+        auto tBtns = topCard.removeFromBottom(26);
+        const int keyW = std::min(190, (tBtns.getWidth() - 10) / 2);
+        applyKeyBtn.setBounds(tBtns.removeFromRight(keyW));
+        tBtns.removeFromRight(8);
+        scanBtn.setBounds(tBtns);
 
-        auto bHdr = botCard.reduced(12, 8).removeFromTop(26);
-        bHdr.removeFromLeft(275);
-        agResetBtn.setBounds(bHdr.removeFromRight(82));
-        bHdr.removeFromRight(5);
-        agApplyBtn.setBounds(bHdr.removeFromRight(126));
-        bHdr.removeFromRight(5);
-        agScanBtn.setBounds(bHdr.removeFromRight(164));
+        auto bBtns = botCard.removeFromBottom(26);
+        resetGainBtn.setBounds(bBtns.removeFromRight(124));
+        bBtns.removeFromRight(8);
+        autoGainBtn.setBounds(bBtns);
     }
 
 private:
-    void refreshControls()
+    void refreshButtons()
     {
-        const auto th = currentTheme();
+        const auto st = processor.getVocalAnalyzer().getScanState();
         const auto prof = processor.getVocalAnalyzer().getProfile();
-        const auto agRep = processor.getVocalChain().getAutoGainReport();
 
-        if (prof.scanState == voxcraft::ai::ScanState::Scanning)
+        if (st == voxcraft::ai::ScanState::Scanning)
+            scanBtn.setButtonText(voxcraft::i18n::tr(voxcraft::i18n::StrId::dnaFinishBtn));
+        else
+            scanBtn.setButtonText(voxcraft::i18n::tr(voxcraft::i18n::StrId::dnaStartBtn));
+
+        if (manualKeyAppliedFlash > 0.0f)
         {
-            startScanBtn.setButtonText(voxcraft::i18n::tr(voxcraft::i18n::StrId::dnaFinishBtn)
-                                       + " (" + juce::String(prof.analyzedSeconds, 1) + "s)");
-            startScanBtn.setColour(juce::TextButton::buttonColourId, th.amberWarn.withAlpha(0.36f));
+            applyKeyBtn.setButtonText(voxcraft::i18n::tr(voxcraft::i18n::StrId::autoKeyDone));
+        }
+        else if (prof.hasSignal)
+        {
+            const auto& keys = voxcraft::params::keyChoices();
+            const juce::String kName = juce::String(keys[static_cast<size_t>(std::clamp(prof.detectedKey, 0, 11))])
+                + (prof.detectedScale == 1 ? " Maj" : " Min");
+            applyKeyBtn.setButtonText("APPLY " + kName);
         }
         else
         {
-            startScanBtn.setButtonText(voxcraft::i18n::tr(voxcraft::i18n::StrId::dnaStartBtn));
-            startScanBtn.setColour(juce::TextButton::buttonColourId, th.accentTune.withAlpha(0.32f));
+            applyKeyBtn.setButtonText("APPLY DETECTED KEY");
         }
+        applyKeyBtn.setEnabled(prof.hasSignal);
 
-        applyKeyBtn.setButtonText(voxcraft::i18n::tr(voxcraft::i18n::StrId::dnaApplyKeyBtn));
-        resetScanBtn.setButtonText(voxcraft::i18n::tr(voxcraft::i18n::StrId::dnaResetBtn));
-        applyKeyBtn.setEnabled(prof.hasSignal && prof.keyConfidence >= 0.20f);
-
-        if (agRep.state == voxcraft::dsp::AutoGainScanState::Measuring)
-        {
-            agScanBtn.setButtonText(voxcraft::i18n::tr(voxcraft::i18n::StrId::agFinishBtn)
-                                    + " (" + juce::String(agRep.measuredSec, 1) + "s)");
-            agScanBtn.setColour(juce::TextButton::buttonColourId, th.amberWarn.withAlpha(0.36f));
-        }
+        if ((processor.getVocalChain().getAutoGainState() == voxcraft::dsp::AutoGainScanState::Measuring))
+            autoGainBtn.setButtonText(voxcraft::i18n::tr(voxcraft::i18n::StrId::agFinishBtn));
         else
-        {
-            agScanBtn.setButtonText(voxcraft::i18n::tr(voxcraft::i18n::StrId::agAnalyzeBtn));
-            agScanBtn.setColour(juce::TextButton::buttonColourId, th.accentAI.withAlpha(0.32f));
-        }
+            autoGainBtn.setButtonText(voxcraft::i18n::tr(voxcraft::i18n::StrId::agAnalyzeBtn));
 
-        agApplyBtn.setButtonText(voxcraft::i18n::tr(voxcraft::i18n::StrId::agApplyBtn));
-        agResetBtn.setButtonText(voxcraft::i18n::tr(voxcraft::i18n::StrId::agResetBtn));
-        agApplyBtn.setEnabled(agRep.state == voxcraft::dsp::AutoGainScanState::Measuring || agRep.hasValidMeasurement);
-        agResetBtn.setEnabled(agRep.hasValidMeasurement || agRep.state == voxcraft::dsp::AutoGainScanState::Measuring);
+        resetGainBtn.setButtonText(voxcraft::i18n::tr(voxcraft::i18n::StrId::agResetBtn));
     }
 
     void timerCallback() override
     {
-        refreshControls();
+        if (manualKeyAppliedFlash > 0.0f)
+            manualKeyAppliedFlash = std::max(0.0f, manualKeyAppliedFlash - (1.0f / 24.0f));
+        refreshButtons();
         repaint();
     }
 
     VoxCraftAudioProcessor& processor;
-    juce::TextButton startScanBtn, applyKeyBtn, resetScanBtn;
-    juce::TextButton agScanBtn, agApplyBtn, agResetBtn;
+    juce::TextButton scanBtn, applyKeyBtn, autoGainBtn, resetGainBtn;
+    bool autoCalibratedHint = false;
+    float manualKeyAppliedFlash = 0.0f;
 };
 
 } // namespace voxcraft::ui

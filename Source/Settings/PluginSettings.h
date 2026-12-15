@@ -23,19 +23,19 @@ struct AudioSettingsSnapshot
 struct PluginSettingsData
 {
     // 1. Visual & Theme
-    int  themeIndex         = 0;     // 0=Boutique Neon Cream, 1=Midnight Neon Studio, 2=Sunset Analog Gold
+    int  themeIndex         = 0;     // 0..7 curated color themes
     int  animationQuality   = 0;     // 0=Full 60fps, 1=Reduced 20fps, 2=Static
-    int  uiSizePreset       = 1;     // 0=Compact 1040x670, 1=Default 1200x760, 2=Large 1360x840
+    int  uiSizePreset       = 1;     // 0=Compact 1060x690, 1=Default 1220x780, 2=Large 1380x870
     bool showTooltips       = true;
     int  uiLanguage         = 0;     // 0=PT-PT, 1=PT-BR, 2=EN, 3=ES, 4=FR, 5=DE, 6=IT
 
     // 2. Audio & Engine
-    int   defaultEngineMode    = 1;    // 1=Studio HQ (Default), 0=Live
-    bool  studio4xOversampling = true; // 4x oversampling on Tape & Exciter in Studio HQ mode
-    bool  muteOutputDuringTalk = true; // Silence monitor while user presses TALK
-    int   talkInputSource      = 0;    // 0=Auto (DAW->Mic), 1=DAW Input Only, 2=System Mic Only
-    float voiceScanDurationSec = 8.0f; // 0=Manual, or 5.0 / 8.0 / 12.0 s
-    bool  autoApplyDetectedKey = true;
+    int   defaultEngineMode    = 1;     // 1=Studio HQ (Default), 0=Live Ultra-Low-Latency
+    bool  studio4xOversampling = true;  // 4x oversampling on Tape & Exciter in Studio HQ mode
+    bool  muteOutputDuringTalk = true;  // Silence monitor while user presses TALK
+    int   talkInputSource      = 0;     // 0=Auto (DAW->Mic), 1=DAW Input Only, 2=System Mic Only
+    float voiceScanDurationSec = 8.0f;  // 0=Manual, or 5.0 / 8.0 / 12.0 s
+    bool  autoApplyDetectedKey = false; // Voice DNA NEVER auto-overwrites Tune Key (use AUTO-KEY in Tune instead)
 
     // 3. Auto-Gain & Calibration
     float targetLufs            = -14.0f; // -16 / -14 / -12 / -10
@@ -51,7 +51,7 @@ struct PluginSettingsData
 
     void sanitize() noexcept
     {
-        themeIndex         = std::clamp(themeIndex, 0, 2);
+        themeIndex         = std::clamp(themeIndex, 0, 7);
         animationQuality   = std::clamp(animationQuality, 0, 2);
         uiSizePreset       = std::clamp(uiSizePreset, 0, 2);
         uiLanguage         = std::clamp(uiLanguage, 0, voxcraft::i18n::kNumLanguages - 1);
@@ -85,9 +85,9 @@ struct PluginSettingsData
     {
         switch (uiSizePreset)
         {
-            case 0:  return { 1040, 670 };
-            case 2:  return { 1360, 840 };
-            default: return { 1200, 760 };
+            case 0:  return { 1060, 690 };
+            case 2:  return { 1380, 870 };
+            default: return { 1220, 780 };
         }
     }
 };

@@ -5,12 +5,14 @@
 #include "Settings/PluginSettings.h"
 #include "AI/LocalMixEngine.h"
 #include "AI/SpeechRecognizer.h"
+#include <BinaryData.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <cmath>
 #include <iostream>
 #include <limits>
 #include <random>
+#include <set>
 #include <stdexcept>
 #include <vector>
 
@@ -102,7 +104,7 @@ void generateSyntheticVocal(juce::AudioBuffer<float>& buf, double sr, float f0Hz
 void testParameters()
 {
     const auto& specs = voxcraft::params::getAllSpecs();
-    check(specs.size() == 62, juce::String("Expected exactly 62 parameters (got ") + juce::String(static_cast<int>(specs.size())) + ")");
+    check(specs.size() == 64, juce::String("Expected exactly 64 parameters (got ") + juce::String(static_cast<int>(specs.size())) + ")");
 
     VoxCraftAudioProcessor proc;
     for (const auto& s : specs)
@@ -743,9 +745,9 @@ void testEditorLifecycle()
 
         if (auto* voxEditor = dynamic_cast<VoxCraftAudioProcessorEditor*>(editor.get()))
         {
-            for (int tab = 0; tab < 8; ++tab)
+            for (int tab = 0; tab < 9; ++tab)
                 voxEditor->selectMonitorTab(tab);
-            for (int theme = 0; theme < 3; ++theme)
+            for (int theme = 0; theme < 8; ++theme)
                 voxEditor->applyThemeIndex(theme);
             for (int lang = 0; lang < voxcraft::i18n::kNumLanguages; ++lang)
                 voxEditor->applyLanguageIndex(lang);
@@ -756,8 +758,25 @@ void testEditorLifecycle()
             check(voxEditor->isPresetBrowserVisible(), "PresetBrowserOverlay opens cleanly");
             voxEditor->closePresetBrowser();
             check(! voxEditor->isPresetBrowserVisible(), "PresetBrowserOverlay closes cleanly");
-            check(true, "Editor monitor tabs (0..7), themes (0..2), languages (0..6) switch without crash");
+            check(true, "Editor monitor tabs (0..8), themes (0..7), languages (0..6) switch without crash");
         }
+    }
+
+    // Verify all 6 multi-pose 3D VoxBot BinaryData PNGs decode cleanly to 320x320 ARGB sprites
+    struct SpriteAsset { const void* data; int size; const char* name; };
+    const std::array<SpriteAsset, 6> assets {{
+        { BinaryData::voxbot_idle_front_png,    BinaryData::voxbot_idle_front_pngSize,    "idle_front" },
+        { BinaryData::voxbot_look_left_png,     BinaryData::voxbot_look_left_pngSize,     "look_left" },
+        { BinaryData::voxbot_cast_magic_png,    BinaryData::voxbot_cast_magic_pngSize,    "cast_magic" },
+        { BinaryData::voxbot_singing_happy_png, BinaryData::voxbot_singing_happy_pngSize, "singing_happy" },
+        { BinaryData::voxbot_scanning_png,      BinaryData::voxbot_scanning_pngSize,      "scanning" },
+        { BinaryData::voxbot_sleep_png,         BinaryData::voxbot_sleep_pngSize,         "sleep" }
+    }};
+    for (const auto& a : assets)
+    {
+        const auto img = juce::ImageFileFormat::loadFrom(a.data, static_cast<size_t>(a.size));
+        check(img.isValid() && img.getWidth() == 320 && img.getHeight() == 320,
+              juce::String("BinaryData 3D VoxBot sprite valid 320x320: ") + a.name);
     }
 }
 
@@ -851,7 +870,13 @@ void testV4LocalizationTelemetryPresetsAndAI()
     for (int ch = 0; ch < 2; ++ch)
         for (int i = 0; i < 1024; ++i)
             sibBuf.setSample(ch, i, 0.45f * std::sin(2.0f * 3.14159265f * 7200.0f * static_cast<float>(i) / 48000.0f));
-    voxcraft::dsp::CleanupParams cP { true, 82.0f, 7000.0f, -70.0f, 30.0f, 120.0f };
+    voxcraft::dsp::CleanupParams cP;
+    cP.active = true;
+    cP.deesserAmount = 82.0f;
+    cP.deesserFocus = 7000.0f;
+    cP.gateThreshold = -70.0f;
+    cP.gateAmount = 30.0f;
+    cP.gateRelease = 120.0f;
     cleanup.process(sibBuf, sibBuf.getNumSamples(), cP);
     check(cleanup.getEssesCaught() >= 1u, "CleanupModule detects & counts high-frequency sibilance bursts");
     check(cleanup.isGateOpen(), "CleanupModule reports open gate above threshold");
@@ -931,6 +956,152 @@ void testV4LocalizationTelemetryPresetsAndAI()
     }
 }
 
+void testV5UpgradesAndBugFixes()
+{
+    VoxCraftAudioProcessor proc;
+    proc.prepareToPlay(48000.0, 512);
+    auto& apvts = proc.getAPVTS();
+
+    auto setP = [&](const char* id, float val)
+    {
+        if (auto* p = apvts.getParameter(id))
+            p->setValueNotifyingHost(p->convertTo0to1(val));
+    };
+
+    // 1. All 257 audited factory presets: 0 duplicates & zero double-voice parallel tune mix
+    const auto& factory = proc.getPresetManager().getFactoryPresets();
+    check(factory.size() == 257, "v5.0 Factory catalog contains exact 257 curated presets (got "
+                                     + juce::String(static_cast<int>(factory.size())) + ")");
+    std::set<juce::String> uniqueNames;
+    bool allPureSeries = true;
+    for (const auto& pr : factory)
+    {
+        uniqueNames.insert(pr.name);
+        auto itOn = pr.values.find(voxcraft::params::ids::tuneOn);
+        const bool tOn = (itOn == pr.values.end()) ? true : (itOn->second >= 0.5f);
+        if (tOn)
+        {
+            auto itAmt = pr.values.find(voxcraft::params::ids::tuneAmount);
+            const float amt = (itAmt == pr.values.end()) ? 100.0f : itAmt->second;
+            if (amt < 99.5f)
+                allPureSeries = false;
+        }
+    }
+    check(uniqueNames.size() == factory.size(), "All 257 factory preset names are strictly unique");
+    check(allPureSeries, "Every tuned factory preset uses 100% series pitch pull (zero double-voice phasing)");
+
+    // 2. Live Ultra-Low Latency (< 8 ms PSOLA) & immediate Live <-> Studio latency sync
+    voxcraft::dsp::TuneModule tune;
+    tune.prepare(48000.0, 512);
+    const int liveLatSamp = tune.getLatencySamples(true, 0);
+    check(liveLatSamp > 0 && liveLatSamp < 384,
+          "Live TD-PSOLA latency < 8.0 ms @ 48 kHz (samples=" + juce::String(liveLatSamp) + ")");
+
+    setP(voxcraft::params::ids::tuneMode, 0.0f);
+    proc.syncLatencyImmediate();
+    const float liveMs = proc.getCurrentLatencyMs();
+    setP(voxcraft::params::ids::tuneMode, 1.0f);
+    proc.syncLatencyImmediate();
+    const float studioMs = proc.getCurrentLatencyMs();
+    check(liveMs < 12.0f && studioMs > 50.0f,
+          "getCurrentLatencyMs syncs immediately on Live (" + juce::String(liveMs, 1)
+              + " ms) <-> Studio (" + juce::String(studioMs, 1) + " ms)");
+
+    // 3. SpaceModule Independent Reverb Duck vs Delay Duck
+    {
+        voxcraft::dsp::SpaceModule sp;
+        sp.prepare(48000.0);
+        voxcraft::dsp::SpaceParams params;
+        params.active = true;
+        params.reverbMix = 35.0f;
+        params.delayOn = true;
+        params.delayMix = 40.0f;
+        params.spaceDuck = 0.0f;
+        params.delayDuck = 92.0f;
+        params.delaySyncDiv = 9;
+        juce::AudioBuffer<float> buf(2, 1024);
+        for (int b = 0; b < 10; ++b)
+        {
+            generateSyntheticVocal(buf, 48000.0, 220.0f, 0.45f, 0.0f, static_cast<float>(b * 1024) / 48000.0f);
+            sp.process(buf, 1024, params);
+        }
+        check(sp.getDuckGrDb() < 0.1f && sp.getDelayDuckGrDb() > 0.5f,
+              "SpaceModule tracks independent Reverb Duck & Delay Duck GR");
+    }
+
+    // 4. REC MUTE (`rec_mute_mode = 2` Mute Live) + preservation across preset load
+    {
+        setP(voxcraft::params::ids::masterBypass, 0.0f);
+        setP(voxcraft::params::ids::recMuteMode, 2.0f); // Mute Live
+        proc.applyPreset(factory[1], false);
+        check(static_cast<int>(std::round(apvts.getRawParameterValue(voxcraft::params::ids::recMuteMode)->load())) == 2,
+              "Applying preset preserves REC MUTE setting");
+
+        juce::MidiBuffer midi;
+        juce::AudioBuffer<float> recBuf(2, 512);
+        for (int b = 0; b < 12; ++b)
+        {
+            generateSyntheticVocal(recBuf, 48000.0, 220.0f, 0.40f, 0.0f, static_cast<float>(b * 512) / 48000.0f);
+            proc.processBlock(recBuf, midi);
+        }
+        check(bufferIsClean(recBuf, 1.0f) && computeRms(recBuf, 0) < 0.002f,
+              "REC MUTE Mute-Live cleanly silences output monitor");
+        setP(voxcraft::params::ids::recMuteMode, 0.0f);
+    }
+
+    // 5. Voice DNA NEVER overwrites Tune Key vs Dedicated 5s AUTO-KEY workflow
+    {
+        setP(voxcraft::params::ids::tuneKey, 5.0f); // F
+        proc.getVocalAnalyzer().startGuidedScan(1.5f);
+        juce::MidiBuffer midi;
+        juce::AudioBuffer<float> buf(2, 1024);
+        for (int b = 0; b < 96; ++b) // ~2.05 s @ 48 kHz (> 1.5s clamp)
+        {
+            generateSyntheticVocal(buf, 48000.0, 220.0f, 0.35f, 0.0f, static_cast<float>(b * 1024) / 48000.0f);
+            proc.processBlock(buf, midi);
+        }
+        check(proc.getVocalAnalyzer().getScanState() == voxcraft::ai::ScanState::Complete,
+              "Voice DNA completes cleanly");
+        check(static_cast<int>(std::round(apvts.getRawParameterValue(voxcraft::params::ids::tuneKey)->load())) == 5,
+              "Voice DNA leaves Tune Key untouched (never auto-overwrites)");
+
+        // Dedicated AUTO-KEY scan with A minor triad ending on sustained A (220 Hz)
+        proc.startAutoKeyScan(1.5f);
+        const std::array<float, 6> phraseFreqs { 220.0f, 261.63f, 329.63f, 261.63f, 220.0f, 220.0f };
+        for (int b = 0; b < 96; ++b) // ~2.05 s @ 48 kHz (> 1.5s clamp)
+        {
+            const float f0 = phraseFreqs[static_cast<size_t>(std::min(5, b / 16))];
+            generateSyntheticVocal(buf, 48000.0, f0, 0.35f, 0.0f, static_cast<float>(b * 1024) / 48000.0f);
+            proc.processBlock(buf, midi);
+        }
+        const auto ak = proc.getVocalAnalyzer().getAutoKeyResult();
+        check(ak.state == voxcraft::ai::AutoKeyState::Complete && ak.hasResult,
+              "Dedicated AUTO-KEY scan completes cleanly");
+        check(proc.applyAutoKeyResultToTune(), "applyAutoKeyResultToTune succeeds");
+        const int appliedKey = static_cast<int>(std::round(apvts.getRawParameterValue(voxcraft::params::ids::tuneKey)->load()));
+        check(appliedKey != 5 && (appliedKey == 9 || appliedKey == 0),
+              "Dedicated AUTO-KEY applies detected key cleanly (key=" + juce::String(appliedKey) + ")");
+    }
+
+    // 6. v5.0 Offline AI: The Neighbourhood, Michael Jackson, Artist BGVs & Delay Duck tweak
+    {
+        voxcraft::ai::VocalProfile emptyProf;
+        const auto rNbhd = voxcraft::ai::LocalMixEngine::process("The Neighbourhood sweater weather", emptyProf, apvts);
+        const auto rMj   = voxcraft::ai::LocalMixEngine::process("Michael Jackson 1982 Thriller", emptyProf, apvts);
+        const auto rBgv  = voxcraft::ai::LocalMixEngine::process("BGV The Weeknd falsetto cloud", emptyProf, apvts);
+        const auto rDk   = voxcraft::ai::LocalMixEngine::process("mais delay duck", emptyProf, apvts);
+
+        check(rNbhd.suggestedPresetName.containsIgnoreCase("Neighbourhood") && rNbhd.parameterChanges.at("tune_amount") >= 99.5f,
+              "v5.0 Offline AI matches The Neighbourhood with 100% series tune_amount");
+        check(rMj.suggestedPresetName.containsIgnoreCase("Michael Jackson"),
+              "v5.0 Offline AI matches Michael Jackson 1982 Thriller");
+        check(rBgv.suggestedPresetName.containsIgnoreCase("Weeknd"),
+              "v5.0 Offline AI matches BGV - The Weeknd Falsetto Cloud");
+        check(rDk.parameterChanges.count("delay_duck") > 0 && rDk.parameterChanges.count("tune_key") == 0,
+              "v5.0 Offline AI adjusts delay_duck cleanly without altering Tune Key");
+    }
+}
+
 } // namespace
 
 int main()
@@ -949,6 +1120,7 @@ int main()
     testEditorLifecycle();
     testPluginSettingsAndSpeechWav();
     testV4LocalizationTelemetryPresetsAndAI();
+    testV5UpgradesAndBugFixes();
 
     std::cout << "VoxCraftTests Summary: " << gPassed << " passed, " << gFailed << " failed." << std::endl;
     return (gFailed == 0) ? 0 : 1;

@@ -51,6 +51,9 @@ struct ChainParams
     float inputGainDb         = 0.0f;
     float outputGainDb        = 0.0f;
     float globalMixPct        = 100.0f;
+    int   recMuteMode         = 0;    // 0=Off, 1=Auto Rec, 2=Mute Live
+    bool  hostIsRecording     = false;
+    bool  hostIsPlaying       = false;
     float limiterCeilingDb    = -1.0f;
 
     TuneParams     tune;
@@ -61,7 +64,6 @@ struct ChainParams
     FxParams       fx;
 };
 
-// Lock-free SPSC circular sample collector for 60fps UI FFT Spectrum
 struct SpectrumTap
 {
     static constexpr int kCapacity = 4096;
@@ -103,6 +105,7 @@ public:
     static constexpr int kTalkSampleRate = 16000;
     static constexpr int kTalkMaxSeconds = 14;
     static constexpr int kTalkCapacity   = kTalkSampleRate * kTalkMaxSeconds;
+    static constexpr int kMaxEbuBlocks   = 4800; // 4 minutes @ 50 ms steps pre-allocated
 
     void prepare(double newSampleRate, int maxHostBlockSize)
     {
@@ -111,10 +114,10 @@ public:
 
         tuneModule.prepare(sampleRate, chunkMax);
         cleanupModule.prepare(sampleRate);
-        toneModule.prepare(sampleRate);
+        toneModule.prepare(sampleRate, chunkMax);
         dynamicsModule.prepare(sampleRate, chunkMax);
         spaceModule.prepare(sampleRate);
-        fxModule.prepare(sampleRate);
+        fxModule.prepare(sampleRate, chunkMax);
 
         rawKFilter.prepare(sampleRate);
         postKFilter.prepare(sampleRate);
@@ -125,16 +128,26 @@ public:
         monoScratch.assign(static_cast<size_t>(chunkMax), 0.0f);
         rawMonoScratch.assign(static_cast<size_t>(chunkMax), 0.0f);
 
-        // Pre-allocate alignment delay lines large enough for Studio Tune latency
-        const int maxLat = std::max(4096, tuneModule.getLatencySamples(true, 1) + 512);
+        limLookaheadSamples = std::clamp(static_cast<int>(std::round(sampleRate * 0.0015)), 16, 128);
+        limBufLen = std::max(512, limLookaheadSamples + 32);
+        limDelayBuf[0].assign(static_cast<size_t>(limBufLen), 0.0f);
+        limDelayBuf[1].assign(static_cast<size_t>(limBufLen), 0.0f);
+
+        const int maxLat = std::max(
+            8192,
+            tuneModule.getLatencySamples(true, 1)
+                + cleanupModule.getLatencySamples(true, true)
+                + limLookaheadSamples
+                + 512);
         latencyLineMax = maxLat;
         latencyDelay[0].assign(static_cast<size_t>(latencyLineMax), 0.0f);
         latencyDelay[1].assign(static_cast<size_t>(latencyLineMax), 0.0f);
         rawLatencyDelay[0].assign(static_cast<size_t>(latencyLineMax), 0.0f);
         rawLatencyDelay[1].assign(static_cast<size_t>(latencyLineMax), 0.0f);
 
-        // Pre-allocate TALK capture ring buffer (no allocations on audio thread)
         talkRing16k.assign(static_cast<size_t>(kTalkCapacity), 0.0f);
+        agBlockRawK.assign(static_cast<size_t>(kMaxEbuBlocks), 0.0f);
+        agBlockPostK.assign(static_cast<size_t>(kMaxEbuBlocks), 0.0f);
 
         inputGainSmooth.reset(sampleRate, 0.035);
         outputGainSmooth.reset(sampleRate, 0.035);
@@ -142,6 +155,7 @@ public:
         panSmooth.reset(sampleRate, 0.018);
         bypassSmooth.reset(sampleRate, 0.018);
         talkMuteSmooth.reset(sampleRate, 0.015);
+        recMuteSmooth.reset(sampleRate, 0.010);
 
         juce::ignoreUnused(maxHostBlockSize);
         reset();
@@ -160,12 +174,21 @@ public:
         rawKFilter.reset();
         postKFilter.reset();
 
+        std::fill(limDelayBuf[0].begin(), limDelayBuf[0].end(), 0.0f);
+        std::fill(limDelayBuf[1].begin(), limDelayBuf[1].end(), 0.0f);
+        limWritePos = 0;
+        limPrev[0].fill(0.0f);
+        limPrev[1].fill(0.0f);
+        limiterEnv = 1.0f;
+
         std::fill(latencyDelay[0].begin(), latencyDelay[0].end(), 0.0f);
         std::fill(latencyDelay[1].begin(), latencyDelay[1].end(), 0.0f);
         std::fill(rawLatencyDelay[0].begin(), rawLatencyDelay[0].end(), 0.0f);
         std::fill(rawLatencyDelay[1].begin(), rawLatencyDelay[1].end(), 0.0f);
         latencyWritePos = 0;
-        limiterEnv = 1.0f;
+
+        agPostPrev[0].fill(0.0f);
+        agPostPrev[1].fill(0.0f);
 
         talkLpState = 0.0f;
         talkResamplePhase = 0.0;
@@ -177,6 +200,8 @@ public:
         panSmooth.setCurrentAndTargetValue(0.0f);
         bypassSmooth.setCurrentAndTargetValue(0.0f);
         talkMuteSmooth.setCurrentAndTargetValue(1.0f);
+        recMuteSmooth.setCurrentAndTargetValue(1.0f);
+        recMuteActiveAtomic.store(false, std::memory_order_relaxed);
 
         shortTermLufsAtomic.store(-60.0f, std::memory_order_relaxed);
         bypassMatchGainLin = 1.0f;
@@ -195,10 +220,13 @@ public:
 
     int getLatencySamples(const ChainParams& p) const noexcept
     {
-        return tuneModule.getLatencySamples(p.tune.active, p.tune.mode);
+        const int tuneLat  = tuneModule.getLatencySamples(p.tune.active, p.tune.mode);
+        const int cleanLat = cleanupModule.getLatencySamples(p.cleanup.active, p.cleanup.studioLookahead);
+        const int limLat   = (p.tune.mode == 1) ? limLookaheadSamples : 0;
+        return tuneLat + cleanLat + limLat;
     }
 
-    // ---------------- POST-RECORDING FULL-TRACK AUTO-GAIN API ----------------
+    // ---------------- POST-RECORDING EBU R128 AUTO-GAIN API ----------------
     void startAutoGainMeasure()
     {
         std::lock_guard<std::mutex> lock(agMutex);
@@ -210,6 +238,7 @@ public:
         agRawMaxPeakLin = 0.0f;
         agPostMaxPeakLin = 0.0f;
         agActiveFrames = 0;
+        agEbuCount = 0;
         agResetRequested.store(true, std::memory_order_release);
         agScanStateAtomic.store(static_cast<int>(AutoGainScanState::Measuring), std::memory_order_release);
     }
@@ -261,23 +290,75 @@ public:
 
         const double frames = static_cast<double>(agActiveFrames);
         const float rawRms  = static_cast<float>(std::sqrt(agRawSumSqAcc / frames));
-        const float rawK    = static_cast<float>(agRawKSumSqAcc / frames);
-        const float postK   = static_cast<float>(agPostKSumSqAcc / frames);
-
-        const float rawRmsDb   = 20.0f * std::log10(std::max(1e-5f, rawRms));
-        const float rawLufs    = -0.691f + 10.0f * std::log10(std::max(1e-10f, rawK));
-        const float rawPeakDb  = 20.0f * std::log10(std::max(1e-5f, agRawMaxPeakLin));
-        const float postLufs   = -0.691f + 10.0f * std::log10(std::max(1e-10f, postK));
+        const float rawRmsDb  = 20.0f * std::log10(std::max(1e-5f, rawRms));
+        const float rawPeakDb = 20.0f * std::log10(std::max(1e-5f, agRawMaxPeakLin));
         const float postPeakDb = 20.0f * std::log10(std::max(1e-5f, agPostMaxPeakLin));
 
-        // 1. Static optimal input gain targeting -18 dBFS active RMS (with peak safety ceiling at -3 dBFS)
+        // 2-Pass EBU R128 Integrated Loudness over 400 ms sliding windows (Absolute -70 LUFS + Relative -10 LU Gate)
+        auto computeEbuLufs = [&](const std::vector<float>& blocks, int count, double fallbackK) -> float
+        {
+            if (count < 4)
+                return -0.691f + 10.0f * std::log10(std::max(1e-10f, static_cast<float>(fallbackK)));
+
+            constexpr float absGateK = 1.172e-7f; // ~ -70 LUFS
+            double sumAbs = 0.0;
+            int cntAbs = 0;
+            for (int idx = 0; idx < count; ++idx)
+            {
+                float winK = 0.0f;
+                const int wStart = std::max(0, idx - 7);
+                const int wLen = idx - wStart + 1;
+                for (int w = wStart; w <= idx; ++w)
+                    winK += blocks[static_cast<size_t>(w)];
+                winK /= static_cast<float>(wLen);
+
+                if (winK > absGateK)
+                {
+                    sumAbs += static_cast<double>(winK);
+                    ++cntAbs;
+                }
+            }
+            if (cntAbs <= 0)
+                return -0.691f + 10.0f * std::log10(std::max(1e-10f, static_cast<float>(fallbackK)));
+
+            const double meanAbs = sumAbs / static_cast<double>(cntAbs);
+            const float relGateK = static_cast<float>(meanAbs * 0.1); // -10 LU
+
+            double sumRel = 0.0;
+            int cntRel = 0;
+            for (int idx = 0; idx < count; ++idx)
+            {
+                float winK = 0.0f;
+                const int wStart = std::max(0, idx - 7);
+                const int wLen = idx - wStart + 1;
+                for (int w = wStart; w <= idx; ++w)
+                    winK += blocks[static_cast<size_t>(w)];
+                winK /= static_cast<float>(wLen);
+
+                if (winK > absGateK && winK >= relGateK)
+                {
+                    sumRel += static_cast<double>(winK);
+                    ++cntRel;
+                }
+            }
+            const double gatedMean = (cntRel > 0) ? (sumRel / static_cast<double>(cntRel)) : meanAbs;
+            return -0.691f + 10.0f * std::log10(std::max(1e-10f, static_cast<float>(gatedMean)));
+        };
+
+        const float rawLufs  = computeEbuLufs(agBlockRawK,  agEbuCount, agRawKSumSqAcc  / frames);
+        const float postLufs = computeEbuLufs(agBlockPostK, agEbuCount, agPostKSumSqAcc / frames);
+
+        // 1. Optimal input trim targeting -18 dBFS active RMS (with True-Peak safety ceiling)
         float inTrim = std::clamp(-18.0f - rawRmsDb, -12.0f, 16.0f);
         inTrim = std::min(inTrim, std::max(-12.0f, -3.0f - rawPeakDb));
 
-        // 2. Account for compression scaling of inTrim when predicting post-chain loudness
-        const float expectedPostLufs = postLufs + inTrim * 0.52f;
+        // 2. Adaptive compression-slope compensation derived from real observed Comp + Glue Gain Reduction
+        const float observedGr = dynamicsModule.getAverageTotalGrDb();
+        const float compSlope  = std::clamp(1.0f - (observedGr / 18.0f), 0.38f, 0.96f);
+        const float expectedPostLufs = postLufs + inTrim * compSlope;
+
         float outTrim = std::clamp(agReport.targetLufs - expectedPostLufs, -15.0f, 15.0f);
-        const float maxSafeOut = agReport.ceilingDb - (postPeakDb + std::max(0.0f, inTrim) * 0.45f);
+        const float maxSafeOut = agReport.ceilingDb - (postPeakDb + std::max(0.0f, inTrim) * 0.42f);
         outTrim = std::clamp(outTrim, -15.0f, maxSafeOut);
 
         agReport.measuredSec        = static_cast<float>(agActiveFrames) * 0.05f;
@@ -308,6 +389,11 @@ public:
     AutoGainScanState getAutoGainState() const noexcept
     {
         return static_cast<AutoGainScanState>(agScanStateAtomic.load(std::memory_order_relaxed));
+    }
+
+    bool isRecMuteCurrentlySilencing() const noexcept
+    {
+        return recMuteActiveAtomic.load(std::memory_order_relaxed);
     }
 
     // ---------------- LOCK-FREE TALK SPEECH CAPTURE API ----------------
@@ -351,11 +437,13 @@ public:
             agRawWinPeak = agPostWinPeak = 0.0f;
         }
 
-        const bool isMeasuringAG = (agScanStateAtomic.load(std::memory_order_relaxed) == static_cast<int>(AutoGainScanState::Measuring));
-        const bool isTalking     = talkCapturing.load(std::memory_order_relaxed);
+        const bool isMeasuringAG  = (agScanStateAtomic.load(std::memory_order_relaxed) == static_cast<int>(AutoGainScanState::Measuring));
+        const bool isTalking      = talkCapturing.load(std::memory_order_relaxed);
         const bool shouldMuteTalk = isTalking && talkMuteOutput.load(std::memory_order_relaxed);
+        const bool shouldRecMute  = (p.recMuteMode == 1 && p.hostIsRecording)
+                                 || (p.recMuteMode == 2 && (! p.hostIsPlaying || p.hostIsRecording));
+        recMuteActiveAtomic.store(shouldRecMute, std::memory_order_relaxed);
 
-        // Apply calibrated static Auto-Gain ONLY when calibration is applied and user toggled AUTO-GAIN ON (never during calibration measurement!)
         const bool applyCal = p.autoGain && ! isMeasuringAG;
         const float calInDb  = applyCal ? agAppliedInDb.load(std::memory_order_relaxed)  : 0.0f;
         const float calOutDb = applyCal ? agAppliedOutDb.load(std::memory_order_relaxed) : 0.0f;
@@ -371,9 +459,11 @@ public:
         panSmooth.setTargetValue(std::clamp(p.globalPanPct / 100.0f, -1.0f, 1.0f));
         bypassSmooth.setTargetValue(p.masterBypass ? 1.0f : 0.0f);
         talkMuteSmooth.setTargetValue(shouldMuteTalk ? 0.0f : 1.0f);
+        recMuteSmooth.setTargetValue(shouldRecMute ? 0.0f : 1.0f);
 
         const int currentLat = std::clamp(getLatencySamples(p), 0, latencyLineMax - 2);
         const int agWinLen   = std::max(256, static_cast<int>(sampleRate * 0.050)); // 50 ms frame
+        const int limLatNow  = (p.tune.mode == 1) ? limLookaheadSamples : 0;
 
         const double talkPhaseStep = static_cast<double>(kTalkSampleRate) / sampleRate;
         const float  talkLpAlpha   = 1.0f - std::exp(-2.0f * 3.1415926535f * 6800.0f / static_cast<float>(sampleRate));
@@ -400,7 +490,6 @@ public:
                 const float rawMono = 0.5f * (rawL + rawR);
                 inSumSq += static_cast<double>(rawMono) * static_cast<double>(rawMono);
 
-                // Downsample raw mono input into lock-free 16kHz TALK buffer if active
                 if (isTalking)
                 {
                     talkLpState += talkLpAlpha * (rawMono - talkLpState);
@@ -422,7 +511,6 @@ public:
                     talkPrevSample = talkLpState;
                 }
 
-                // Measure raw vocal energy scaled by user's manual Input Gain (independent of calibrated auto trim)
                 const float rawCalMono = rawMono * manualInLin;
                 const float rawK = rawKFilter.processSample(rawCalMono);
                 agRawSumSq  += static_cast<double>(rawCalMono) * static_cast<double>(rawCalMono);
@@ -442,10 +530,13 @@ public:
                 rawDryDelayBuffer.setSample(0, i, rawLatencyDelay[0][static_cast<size_t>(readIdx)]);
                 rawDryDelayBuffer.setSample(1, i, rawLatencyDelay[1][static_cast<size_t>(readIdx)]);
 
+                // Delay buffer for Global Dry/Wet Mix aligned to Tune + Cleanup Lookahead (pre-limiter delay!)
+                const int preLimLat = std::max(0, currentLat - limLatNow);
+                const int preLimReadIdx = (latencyWritePos - preLimLat + latencyLineMax) % latencyLineMax;
                 latencyDelay[0][static_cast<size_t>(latencyWritePos)] = sL;
                 latencyDelay[1][static_cast<size_t>(latencyWritePos)] = sR;
-                dryDelayBuffer.setSample(0, i, latencyDelay[0][static_cast<size_t>(readIdx)]);
-                dryDelayBuffer.setSample(1, i, latencyDelay[1][static_cast<size_t>(readIdx)]);
+                dryDelayBuffer.setSample(0, i, latencyDelay[0][static_cast<size_t>(preLimReadIdx)]);
+                dryDelayBuffer.setSample(1, i, latencyDelay[1][static_cast<size_t>(preLimReadIdx)]);
                 latencyWritePos = (latencyWritePos + 1) % latencyLineMax;
 
                 rawMonoScratch[static_cast<size_t>(i)] = rawCalMono;
@@ -454,13 +545,13 @@ public:
             if (analyzer != nullptr)
                 analyzer->pushAudio(rawMonoScratch.data(), n, tuneModule.getPitchDetector());
 
-            // 1. Tune (Formant-preserving Pitch correction + Octave Bend)
+            // 1. Tune (~5 ms TD-PSOLA in Live, ~64 ms 8x-Overlap in Studio HQ, 100% Series + Aligned Bend)
             tuneModule.process(chunkBuffer, n, p.tune);
 
-            // 2. Cleanup (De-Esser + Gate)
+            // 2. Cleanup (ZDF De-Esser + 2 ms Lookahead Gate in Studio HQ)
             cleanupModule.process(chunkBuffer, n, p.cleanup);
 
-            // Tap Pre-EQ signal for Ghost Spectrum visualizer
+            // Tap Pre-EQ signal
             {
                 const float* l = chunkBuffer.getReadPointer(0);
                 const float* r = chunkBuffer.getReadPointer(1);
@@ -469,10 +560,10 @@ public:
                 preEqSpectrumTap.push(monoScratch.data(), n);
             }
 
-            // 3. Tone (EQ + Character + Dynamic Air)
+            // 3. Tone (2x OS Studio HQ EQ + Character + Dynamic Mud + Dynamic Air)
             toneModule.process(chunkBuffer, n, p.tone);
 
-            // Tap Post-EQ signal for Primary Live Spectrum visualizer
+            // Tap Post-EQ signal
             {
                 const float* l = chunkBuffer.getReadPointer(0);
                 const float* r = chunkBuffer.getReadPointer(1);
@@ -481,19 +572,19 @@ public:
                 spectrumTap.push(monoScratch.data(), n);
             }
 
-            // 4. Dynamics (Compressor + Glue + 2x/4x Tape + 2x/4x Exciter)
+            // 4. Dynamics (110 Hz SC-HPF Comp + Glue + 2x/4x Tape/Sat + 2x/4x Exciter + Post-Sib Polish)
             dynamicsModule.process(chunkBuffer, n, p.dynamics);
 
             // 5. FX Pre-Space
             fxModule.processPreSpace(chunkBuffer, n, p.fx);
 
-            // 6. Space (Abbey Road Reverb + Sync Delay + Vocal Ducking)
+            // 6. Space (Abbey Road Reverb + Click-Free Delay + Dual Independent Ducking)
             spaceModule.process(chunkBuffer, n, p.space);
 
             // 7. FX Post-Space (+SPACE)
             fxModule.processPostSpace(chunkBuffer, n, p.fx);
 
-            // Accumulate Pre-Auto-Out-Trim active wet energy & true peak for Post-Recording Full-Track Auto-Gain
+            // Accumulate EBU R128 K-weighted post energy & 4x True-Peak
             const float curMixNorm = std::clamp(p.globalMixPct / 100.0f, 0.0f, 1.0f);
             {
                 const float* l = chunkBuffer.getReadPointer(0);
@@ -510,7 +601,9 @@ public:
 
                     agPostKSumSq += static_cast<double>(pk) * static_cast<double>(pk);
                     blockPostKSumSq += static_cast<double>(pk) * static_cast<double>(pk);
-                    agPostWinPeak = std::max(agPostWinPeak, std::max(std::abs(pL), std::abs(pR)));
+
+                    const float tp = std::max(computeTruePeak4x(0, pL, agPostPrev), computeTruePeak4x(1, pR, agPostPrev));
+                    agPostWinPeak = std::max(agPostWinPeak, tp);
                 }
             }
 
@@ -520,22 +613,29 @@ public:
                 const double invN = 1.0 / static_cast<double>(agSampleCount);
                 const float rawWinRms = static_cast<float>(std::sqrt(agRawSumSq * invN));
 
-                if (isMeasuringAG && rawWinRms > 0.005f) // Active vocal only (> -46 dBFS)
+                if (isMeasuringAG && rawWinRms > 0.005f)
                 {
                     if (agMutex.try_lock())
                     {
+                        const float blockRK = static_cast<float>(agRawKSumSq * invN);
+                        const float blockPK = static_cast<float>(agPostKSumSq * invN);
                         agRawSumSqAcc   += agRawSumSq * invN;
-                        agRawKSumSqAcc  += agRawKSumSq * invN;
-                        agPostKSumSqAcc += agPostKSumSq * invN;
+                        agRawKSumSqAcc  += blockRK;
+                        agPostKSumSqAcc += blockPK;
                         agRawMaxPeakLin  = std::max(agRawMaxPeakLin, agRawWinPeak);
                         agPostMaxPeakLin = std::max(agPostMaxPeakLin, agPostWinPeak);
+                        if (agEbuCount < kMaxEbuBlocks)
+                        {
+                            agBlockRawK[static_cast<size_t>(agEbuCount)]  = blockRK;
+                            agBlockPostK[static_cast<size_t>(agEbuCount)] = blockPK;
+                            ++agEbuCount;
+                        }
                         ++agActiveFrames;
                         agReport.measuredSec = static_cast<float>(agActiveFrames) * 0.05f;
                         agMutex.unlock();
                     }
                 }
 
-                // Track Bypass loudness matching gently when NOT bypassed and voice active
                 if (! p.masterBypass && rawWinRms > 0.005f)
                 {
                     const float postWinRms = static_cast<float>(std::sqrt(agPostKSumSq * invN));
@@ -553,9 +653,9 @@ public:
                 agRawWinPeak = agPostWinPeak = 0.0f;
             }
 
-            // 8. Global Dry/Wet Mix + Static Calibrated Output Gain + Constant-Power Pan + Master Bypass + True-Peak Limiter
-            const float limAtk = 1.0f - std::exp(-1.0f / (0.0005f * static_cast<float>(sampleRate)));
-            const float limRel = 1.0f - std::exp(-1.0f / (0.060f  * static_cast<float>(sampleRate)));
+            // 8. Global Mix + Output Gain + 4x True-Peak Lookahead Limiter + Constant-Power Pan + Master Bypass + REC MUTE
+            const float limAtk = 1.0f - std::exp(-1.0f / (0.0004f * static_cast<float>(sampleRate)));
+            const float limRel = 1.0f - std::exp(-1.0f / (0.065f  * static_cast<float>(sampleRate)));
             const float ceiling = juce::Decibels::decibelsToGain(std::clamp(p.limiterCeilingDb, -3.0f, -0.1f));
 
             float* wetL = chunkBuffer.getWritePointer(0);
@@ -572,11 +672,12 @@ public:
                 const float pan  = std::clamp(panSmooth.getNextValue(), -1.0f, 1.0f);
                 const float bp   = std::clamp(bypassSmooth.getNextValue(), 0.0f, 1.0f);
                 const float tm   = talkMuteSmooth.getNextValue();
+                const float rm   = recMuteSmooth.getNextValue();
 
                 float yL = (mixDryL[i] * (1.0f - mix) + sanitizeSample(wetL[i]) * mix) * gOut;
                 float yR = (mixDryR[i] * (1.0f - mix) + sanitizeSample(wetR[i]) * mix) * gOut;
 
-                // Constant-power Stereo Panning (-100% Left Ear Only .. +100% Right Ear Only)
+                // Constant-power Stereo Panning
                 const float absP = std::abs(pan);
                 if (absP > 1e-4f)
                 {
@@ -591,7 +692,25 @@ public:
                     if (pan >=  0.998f) yL = 0.0f;
                 }
 
-                // Smooth click-free Master Bypass crossfade to latency-aligned raw dry audio
+                // Lookahead + 4x Inter-Sample True-Peak Limiter (Studio HQ uses 1.5 ms lookahead; Live uses 0 ms)
+                const float detTp = std::max(computeTruePeak4x(0, yL, limPrev), computeTruePeak4x(1, yR, limPrev));
+                const float targetLim = (detTp > ceiling) ? (ceiling / detTp) : 1.0f;
+                limiterEnv += ((targetLim < limiterEnv) ? limAtk : limRel) * (targetLim - limiterEnv);
+
+                if (limLatNow > 0 && limBufLen > 0)
+                {
+                    limDelayBuf[0][static_cast<size_t>(limWritePos)] = yL;
+                    limDelayBuf[1][static_cast<size_t>(limWritePos)] = yR;
+                    const int rPos = (limWritePos - limLatNow + limBufLen) % limBufLen;
+                    yL = limDelayBuf[0][static_cast<size_t>(rPos)];
+                    yR = limDelayBuf[1][static_cast<size_t>(rPos)];
+                    limWritePos = (limWritePos + 1) % limBufLen;
+                }
+
+                yL = softProtectCeiling(yL * limiterEnv, ceiling);
+                yR = softProtectCeiling(yR * limiterEnv, ceiling);
+
+                // Smooth Master Bypass crossfade to full latency-aligned raw dry vocal
                 if (bp > 0.0f)
                 {
                     const float match = p.bypassLoudnessMatch ? bypassMatchGainLin : 1.0f;
@@ -599,16 +718,10 @@ public:
                     yR = yR * (1.0f - bp) + (rawDryR[i] * match) * bp;
                 }
 
-                // Mute monitor output smoothly while user holds/activates TALK dictation
-                yL *= tm;
-                yR *= tm;
-
-                const float peak = std::max(std::abs(yL), std::abs(yR));
-                const float targetLim = (peak > ceiling) ? (ceiling / peak) : 1.0f;
-                limiterEnv += ((targetLim < limiterEnv) ? limAtk : limRel) * (targetLim - limiterEnv);
-
-                yL = std::clamp(yL * limiterEnv, -1.0f, 1.0f);
-                yR = std::clamp(yR * limiterEnv, -1.0f, 1.0f);
+                // Mute monitor output smoothly for TALK dictation OR REC MUTE while DAW records
+                const float monGain = tm * rm;
+                yL = std::clamp(yL * monGain, -1.0f, 1.0f);
+                yR = std::clamp(yR * monGain, -1.0f, 1.0f);
 
                 maxOutPeakL = std::max(maxOutPeakL, std::abs(yL));
                 maxOutPeakR = std::max(maxOutPeakR, std::abs(yR));
@@ -649,29 +762,60 @@ public:
         outputRmsAtomic.store(outRms * 0.35f + outputRmsAtomic.load(std::memory_order_relaxed) * 0.65f, std::memory_order_relaxed);
     }
 
-    const TuneModule&     getTuneModule() const noexcept     { return tuneModule; }
-    void                  resetPitchHistory() noexcept       { tuneModule.getPitchDetectorMutable().resetChromaHistogram(); }
-    const CleanupModule&  getCleanupModule() const noexcept  { return cleanupModule; }
-    const ToneModule&     getToneModule() const noexcept     { return toneModule; }
-    const DynamicsModule& getDynamicsModule() const noexcept { return dynamicsModule; }
-    const SpaceModule&    getSpaceModule() const noexcept    { return spaceModule; }
-    const SpectrumTap&    getSpectrumTap() const noexcept    { return spectrumTap; }
+    const TuneModule&     getTuneModule() const noexcept       { return tuneModule; }
+    void                  resetPitchHistory() noexcept         { tuneModule.getPitchDetectorMutable().resetChromaHistogram(); }
+    const CleanupModule&  getCleanupModule() const noexcept    { return cleanupModule; }
+    const ToneModule&     getToneModule() const noexcept       { return toneModule; }
+    const DynamicsModule& getDynamicsModule() const noexcept   { return dynamicsModule; }
+    const SpaceModule&    getSpaceModule() const noexcept      { return spaceModule; }
+    const SpectrumTap&    getSpectrumTap() const noexcept      { return spectrumTap; }
     const SpectrumTap&    getPreEqSpectrumTap() const noexcept { return preEqSpectrumTap; }
 
     float getShortTermLufs() const noexcept { return shortTermLufsAtomic.load(std::memory_order_relaxed); }
-    float getInputPeak() const noexcept    { return inputPeakAtomic.load(std::memory_order_relaxed); }
-    float getOutputPeak() const noexcept   { return outputPeakAtomic.load(std::memory_order_relaxed); }
-    float getInputPeakL() const noexcept   { return inputPeakLAtomic.load(std::memory_order_relaxed); }
-    float getInputPeakR() const noexcept   { return inputPeakRAtomic.load(std::memory_order_relaxed); }
-    float getOutputPeakL() const noexcept  { return outputPeakLAtomic.load(std::memory_order_relaxed); }
-    float getOutputPeakR() const noexcept  { return outputPeakRAtomic.load(std::memory_order_relaxed); }
-    float getInputRms() const noexcept     { return inputRmsAtomic.load(std::memory_order_relaxed); }
-    float getOutputRms() const noexcept    { return outputRmsAtomic.load(std::memory_order_relaxed); }
+    float getInputPeak() const noexcept     { return inputPeakAtomic.load(std::memory_order_relaxed); }
+    float getOutputPeak() const noexcept    { return outputPeakAtomic.load(std::memory_order_relaxed); }
+    float getInputPeakL() const noexcept    { return inputPeakLAtomic.load(std::memory_order_relaxed); }
+    float getInputPeakR() const noexcept    { return inputPeakRAtomic.load(std::memory_order_relaxed); }
+    float getOutputPeakL() const noexcept   { return outputPeakLAtomic.load(std::memory_order_relaxed); }
+    float getOutputPeakR() const noexcept   { return outputPeakRAtomic.load(std::memory_order_relaxed); }
+    float getInputRms() const noexcept      { return inputRmsAtomic.load(std::memory_order_relaxed); }
+    float getOutputRms() const noexcept     { return outputRmsAtomic.load(std::memory_order_relaxed); }
 
 private:
     static inline float sanitizeSample(float x) noexcept
     {
         return (std::isfinite(x)) ? std::clamp(x, -16.0f, 16.0f) : 0.0f;
+    }
+
+    // 4-point cubic inter-sample True-Peak detector (t = 0.25, 0.50, 0.75)
+    static inline float computeTruePeak4x(int ch, float x, std::array<std::array<float, 3>, 2>& prev) noexcept
+    {
+        auto& h = prev[static_cast<size_t>(ch)];
+        const float y0 = h[0], y1 = h[1], y2 = h[2], y3 = x;
+        h[0] = y1; h[1] = y2; h[2] = y3;
+
+        const float c0 = y1;
+        const float c1 = 0.5f * (y2 - y0);
+        const float c2 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3;
+        const float c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
+
+        float pk = std::max(std::abs(y1), std::abs(y3));
+        for (float t : { 0.25f, 0.50f, 0.75f })
+            pk = std::max(pk, std::abs(((c3 * t + c2) * t + c1) * t + c0));
+        return pk;
+    }
+
+    // Musical soft knee safety clip above 94% of ceiling (prevents harsh digital square clipping)
+    static inline float softProtectCeiling(float x, float ceiling) noexcept
+    {
+        const float knee = ceiling * 0.94f;
+        const float ax = std::abs(x);
+        if (ax <= knee)
+            return x;
+        const float headroom = std::max(1e-4f, ceiling - knee);
+        const float over = (ax - knee) / headroom;
+        const float shaped = knee + headroom * std::tanh(over);
+        return (x >= 0.0f) ? shaped : -shaped;
     }
 
     double sampleRate = 48000.0;
@@ -694,6 +838,13 @@ private:
     std::vector<float> monoScratch;
     std::vector<float> rawMonoScratch;
 
+    int limLookaheadSamples = 72;
+    int limBufLen = 512;
+    std::array<std::vector<float>, 2> limDelayBuf;
+    int limWritePos = 0;
+    std::array<std::array<float, 3>, 2> limPrev {};
+    std::array<std::array<float, 3>, 2> agPostPrev {};
+
     int latencyLineMax = 8192;
     std::array<std::vector<float>, 2> latencyDelay;
     std::array<std::vector<float>, 2> rawLatencyDelay;
@@ -705,13 +856,13 @@ private:
     juce::SmoothedValue<float> panSmooth;
     juce::SmoothedValue<float> bypassSmooth;
     juce::SmoothedValue<float> talkMuteSmooth;
+    juce::SmoothedValue<float> recMuteSmooth;
     float limiterEnv = 1.0f;
 
     float bypassMatchGainLin = 1.0f;
     float bypassRawRmsSmooth = 0.0f;
     float bypassOutRmsSmooth = 0.0f;
 
-    // Post-recording Auto-Gain accumulators & calibrated gains
     mutable std::mutex agMutex;
     AutoGainReport agReport;
     int agSampleCount = 0;
@@ -720,13 +871,16 @@ private:
     double agRawSumSqAcc = 0.0, agRawKSumSqAcc = 0.0, agPostKSumSqAcc = 0.0;
     float agRawMaxPeakLin = 0.0f, agPostMaxPeakLin = 0.0f;
     int agActiveFrames = 0;
+    int agEbuCount = 0;
+    std::vector<float> agBlockRawK;
+    std::vector<float> agBlockPostK;
 
-    std::atomic<bool>  agResetRequested  { false };
-    std::atomic<int>   agScanStateAtomic { 0 };
-    std::atomic<float> agAppliedInDb     { 0.0f };
-    std::atomic<float> agAppliedOutDb    { 0.0f };
+    std::atomic<bool>  agResetRequested    { false };
+    std::atomic<int>   agScanStateAtomic   { 0 };
+    std::atomic<float> agAppliedInDb       { 0.0f };
+    std::atomic<float> agAppliedOutDb      { 0.0f };
+    std::atomic<bool>  recMuteActiveAtomic { false };
 
-    // TALK lock-free 16kHz downsampled voice capture buffer
     std::vector<float> talkRing16k;
     float talkLpState = 0.0f;
     float talkPrevSample = 0.0f;

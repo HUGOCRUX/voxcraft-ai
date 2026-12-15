@@ -27,6 +27,7 @@ VoxCraftAudioProcessor::~VoxCraftAudioProcessor()
 
 void VoxCraftAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
+    preparedSampleRate.store(std::max(8000.0, sampleRate), std::memory_order_relaxed);
     vocalChain.prepare(sampleRate, samplesPerBlock);
     vocalAnalyzer.prepare(sampleRate);
 
@@ -77,10 +78,12 @@ voxcraft::dsp::ChainParams VoxCraftAudioProcessor::readChainParams() const noexc
     p.inputGainDb         = getF(pid::inputGain);
     p.outputGainDb        = getF(pid::outputGain);
     p.globalMixPct        = getF(pid::globalMix);
+    p.recMuteMode         = getI(pid::recMuteMode);
     p.limiterCeilingDb    = cfg.truePeakCeilingDb;
 
     p.tune.active         = getB(pid::tuneOn);
     p.tune.mode           = getI(pid::tuneMode);
+    const bool studioHQ   = (p.tune.mode == 1);
     p.tune.keyIndex       = getI(pid::tuneKey);
     p.tune.scaleIndex     = getI(pid::tuneScale);
     p.tune.retuneSpeed    = getF(pid::tuneRetuneSpeed);
@@ -97,26 +100,28 @@ voxcraft::dsp::ChainParams VoxCraftAudioProcessor::readChainParams() const noexc
     p.tune.bendFormant    = getF(pid::tuneBendFormant);
     p.tune.bendMix        = getF(pid::tuneBendMix);
 
-    p.cleanup.active        = getB(pid::cleanupOn);
-    p.cleanup.deesserAmount = getF(pid::deesserAmount);
-    p.cleanup.deesserFocus  = getF(pid::deesserFocus);
-    p.cleanup.gateThreshold = getF(pid::gateThreshold);
-    p.cleanup.gateAmount    = getF(pid::gateAmount);
-    p.cleanup.gateRelease   = getF(pid::gateRelease);
+    p.cleanup.active          = getB(pid::cleanupOn);
+    p.cleanup.studioLookahead = studioHQ;
+    p.cleanup.deesserAmount   = getF(pid::deesserAmount);
+    p.cleanup.deesserFocus    = getF(pid::deesserFocus);
+    p.cleanup.gateThreshold   = getF(pid::gateThreshold);
+    p.cleanup.gateAmount      = getF(pid::gateAmount);
+    p.cleanup.gateRelease     = getF(pid::gateRelease);
 
-    p.tone.active      = getB(pid::toneOn);
-    p.tone.eqCharacter = getI(pid::eqCharacter);
-    p.tone.lowCutHz    = getF(pid::eqLowCut);
-    p.tone.highCutHz   = getF(pid::eqHighCut);
-    p.tone.lowGainDb   = getF(pid::eqLowGain);
-    p.tone.midFreqHz   = getF(pid::eqMidFreq);
-    p.tone.midGainDb   = getF(pid::eqMidGain);
-    p.tone.midQ        = getF(pid::eqMidQ);
-    p.tone.highGainDb  = getF(pid::eqHighGain);
-    p.tone.airPct      = getF(pid::eqAir);
+    p.tone.active            = getB(pid::toneOn);
+    p.tone.studioHighQuality = studioHQ;
+    p.tone.eqCharacter       = getI(pid::eqCharacter);
+    p.tone.lowCutHz          = getF(pid::eqLowCut);
+    p.tone.highCutHz         = getF(pid::eqHighCut);
+    p.tone.lowGainDb         = getF(pid::eqLowGain);
+    p.tone.midFreqHz         = getF(pid::eqMidFreq);
+    p.tone.midGainDb         = getF(pid::eqMidGain);
+    p.tone.midQ              = getF(pid::eqMidQ);
+    p.tone.highGainDb        = getF(pid::eqHighGain);
+    p.tone.airPct            = getF(pid::eqAir);
 
     p.dynamics.active            = getB(pid::dynamicsOn);
-    p.dynamics.studioHighQuality = (p.tune.mode == 1) && cfg.studio4xOversampling;
+    p.dynamics.studioHighQuality = studioHQ && cfg.studio4xOversampling;
     p.dynamics.compCharacter     = getI(pid::compCharacter);
     p.dynamics.compAmount        = getF(pid::compAmount);
     p.dynamics.glueAmount        = getF(pid::glueAmount);
@@ -134,24 +139,34 @@ voxcraft::dsp::ChainParams VoxCraftAudioProcessor::readChainParams() const noexc
     p.space.delayFeedback = getF(pid::delayFeedback);
     p.space.delayTone     = getF(pid::delayTone);
     p.space.spaceDuck     = getF(pid::spaceDuck);
+    p.space.delayDuck     = getF(pid::delayDuck);
     p.space.hostBpm       = lastHostBpm.load(std::memory_order_relaxed);
 
-    p.fx.active       = getB(pid::fxOn);
-    p.fx.fx1Type      = getI(pid::fx1Type);
-    p.fx.fx1Amount    = getF(pid::fx1Amount);
-    p.fx.fx1PostSpace = getB(pid::fx1PostSpace);
-    p.fx.fx2Type      = getI(pid::fx2Type);
-    p.fx.fx2Amount    = getF(pid::fx2Amount);
-    p.fx.fx2PostSpace = getB(pid::fx2PostSpace);
+    p.fx.active            = getB(pid::fxOn);
+    p.fx.studioHighQuality = studioHQ;
+    p.fx.fx1Type           = getI(pid::fx1Type);
+    p.fx.fx1Amount         = getF(pid::fx1Amount);
+    p.fx.fx1PostSpace      = getB(pid::fx1PostSpace);
+    p.fx.fx2Type           = getI(pid::fx2Type);
+    p.fx.fx2Amount         = getF(pid::fx2Amount);
+    p.fx.fx2PostSpace      = getB(pid::fx2PostSpace);
 
     return p;
 }
 
 float VoxCraftAudioProcessor::getCurrentLatencyMs() const noexcept
 {
-    const double sr = std::max(8000.0, getSampleRate());
-    const int samples = std::max(0, getLatencySamples());
+    const double sr = std::max(8000.0, preparedSampleRate.load(std::memory_order_relaxed));
+    const int samples = std::max(0, vocalChain.getLatencySamples(readChainParams()));
     return static_cast<float>((static_cast<double>(samples) / sr) * 1000.0);
+}
+
+void VoxCraftAudioProcessor::syncLatencyImmediate() noexcept
+{
+    const int lat = std::max(0, vocalChain.getLatencySamples(readChainParams()));
+    lastLatencySamples.store(lat, std::memory_order_relaxed);
+    pendingLatencySamples.store(lat, std::memory_order_relaxed);
+    setLatencySamples(lat);
 }
 
 void VoxCraftAudioProcessor::scheduleLatencyUpdateIfNeeded(int newLatencySamples) noexcept
@@ -193,6 +208,8 @@ void VoxCraftAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
     juce::ignoreUnused(midiMessages);
     juce::ScopedNoDenormals noDenormals;
 
+    bool hostRecording = false;
+    bool hostPlaying   = false;
     if (auto* ph = getPlayHead())
     {
         if (auto pos = ph->getPosition())
@@ -202,10 +219,14 @@ void VoxCraftAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
                 if (*bpmOpt > 20.0 && *bpmOpt < 350.0)
                     lastHostBpm.store(*bpmOpt, std::memory_order_relaxed);
             }
+            hostRecording = pos->getIsRecording();
+            hostPlaying   = pos->getIsPlaying();
         }
     }
 
     auto params = readChainParams();
+    params.hostIsRecording = hostRecording;
+    params.hostIsPlaying   = hostPlaying;
     // Never call setLatencySamples() directly on audio thread; notify host cleanly via AsyncUpdater!
     scheduleLatencyUpdateIfNeeded(vocalChain.getLatencySamples(params));
     vocalChain.process(buffer, params, &vocalAnalyzer);
@@ -292,10 +313,11 @@ void VoxCraftAudioProcessor::applyPreset(const voxcraft::presets::Preset& preset
     const auto before = voxcraft::presets::PresetManager::captureState(apvts);
     const bool keepAutoGain = pluginSettings.get().autoLevelPresetSwitch;
 
-    // Preserve user's workflow Engine Mode (Live vs Studio HQ), Master Bypass, and (optionally) Auto-Gain!
+    // Preserve user's workflow Engine Mode (Live vs Studio HQ), Master Bypass, Rec Mute, and (optionally) Auto-Gain!
     auto valuesToApply = preset.values;
     if (before.count(pid::tuneMode))     valuesToApply[pid::tuneMode]     = before.at(pid::tuneMode);
     if (before.count(pid::masterBypass)) valuesToApply[pid::masterBypass] = before.at(pid::masterBypass);
+    if (before.count(pid::recMuteMode))  valuesToApply[pid::recMuteMode]  = before.at(pid::recMuteMode);
     if (keepAutoGain && before.count(pid::autoGain))
         valuesToApply[pid::autoGain] = before.at(pid::autoGain);
     else if (! keepAutoGain)
@@ -400,13 +422,35 @@ void VoxCraftAudioProcessor::setChoiceParamImmediate(const char* id, int choiceI
 bool VoxCraftAudioProcessor::applyDetectedKeyToTune()
 {
     const auto prof = vocalAnalyzer.getProfile();
-    if (! prof.hasSignal || prof.keyConfidence < 0.20f)
+    if (! prof.hasSignal || prof.keyConfidence < 0.18f)
         return false;
 
     setChoiceParamImmediate(pid::tuneKey, std::clamp(prof.detectedKey, 0, 11));
     setChoiceParamImmediate(pid::tuneScale, std::clamp(prof.detectedScale, 1, 2));
     if (prof.recommendedVoiceType > 0)
         setChoiceParamImmediate(pid::tuneVoiceType, prof.recommendedVoiceType);
+    return true;
+}
+
+void VoxCraftAudioProcessor::startAutoKeyScan(float durationSec)
+{
+    vocalChain.resetPitchHistory();
+    vocalAnalyzer.startAutoKeyScan(durationSec);
+}
+
+void VoxCraftAudioProcessor::cancelAutoKeyScan()
+{
+    vocalAnalyzer.cancelAutoKeyScan();
+}
+
+bool VoxCraftAudioProcessor::applyAutoKeyResultToTune()
+{
+    const auto res = vocalAnalyzer.getAutoKeyResult();
+    if (! res.hasResult)
+        return false;
+
+    setChoiceParamImmediate(pid::tuneKey, std::clamp(res.bestKey, 0, 11));
+    setChoiceParamImmediate(pid::tuneScale, std::clamp(res.bestScale, 1, 2));
     return true;
 }
 

@@ -46,6 +46,8 @@ public:
             sampleRate = sr;
     }
 
+    void setOnInteract(std::function<void(juce::Component&)> cb) { onInteract = std::move(cb); }
+
     void paint(juce::Graphics& g) override
     {
         const auto th = currentTheme();
@@ -295,6 +297,8 @@ public:
         else if (draggingNode == 2)
             setParam(voxcraft::params::ids::eqHighGain, db);
 
+        if (onInteract)
+            onInteract(*this);
         repaint();
     }
 
@@ -432,6 +436,7 @@ private:
     std::vector<float> window;
     std::array<float, kFftSize / 2> preSmoothedSpectrum {};
     std::array<float, kFftSize / 2> smoothedSpectrum {};
+    std::function<void(juce::Component&)> onInteract;
     int draggingNode = -1;
     int hoverNode = -1;
 };

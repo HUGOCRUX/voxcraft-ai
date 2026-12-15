@@ -10,7 +10,72 @@
 namespace voxcraft::ui
 {
 
-// Complete 4-Tab Pro Settings Modal: Audio/Engine | Auto-Gain/Tuning | Visual/Language | AI/Talk
+// Interactive 2-Tone Hardware/CRT Color Theme Swatch Circle Button (used in SettingsOverlay & CRT SettingsView)
+class ThemeSwatchButton : public juce::Button
+{
+public:
+    ThemeSwatchButton(int themeIdx, std::function<void(int)> onPick)
+        : juce::Button("ThemeSwatch"),
+          index(themeIdx),
+          pickCb(std::move(onPick))
+    {
+        setMouseCursor(juce::MouseCursor::PointingHandCursor);
+        onClick = [this]
+        {
+            if (pickCb) pickCb(index);
+        };
+    }
+
+    void setSelected(bool sel) { selected = sel; repaint(); }
+    void setThemeTitle(const juce::String& t) { title = t; repaint(); }
+
+    void paintButton(juce::Graphics& g, bool hovered, bool down) override
+    {
+        const auto th = currentTheme();
+        const auto sw = getThemeSwatchColours(index);
+        auto b = getLocalBounds().toFloat().reduced(1.5f);
+
+        g.setColour(selected ? sw.primary.withAlpha(0.24f) : (hovered ? th.bgElevated : th.bgInput));
+        g.fillRoundedRectangle(b, 9.0f);
+        g.setColour(selected ? sw.primary.brighter(0.2f) : (hovered ? th.borderLight : th.border));
+        g.drawRoundedRectangle(b, 9.0f, selected ? 1.7f : 1.0f);
+
+        auto in = b.reduced(7.0f, 5.0f);
+        const float d = std::min(22.0f, in.getHeight());
+        auto circleR = in.removeFromLeft(d).withSizeKeepingCentre(d, d);
+        if (down) circleR.translate(0.0f, 1.0f);
+
+        // Two-tone swatch: left chassis + right CRT screen + inner accent dot
+        {
+            g.saveState();
+            juce::Path clip;
+            clip.addEllipse(circleR);
+            g.reduceClipRegion(clip);
+            g.setColour(sw.chassis);
+            g.fillRect(circleR.withWidth(d * 0.5f));
+            g.setColour(sw.screen);
+            g.fillRect(circleR.withTrimmedLeft(d * 0.5f));
+            g.setColour(sw.primary);
+            g.fillEllipse(circleR.getCentreX() - 4.5f, circleR.getCentreY() - 4.5f, 9.0f, 9.0f);
+            g.restoreState();
+        }
+        g.setColour(selected ? juce::Colours::white : th.borderLight);
+        g.drawEllipse(circleR, selected ? 1.5f : 1.0f);
+
+        in.removeFromLeft(7.0f);
+        g.setColour(selected ? th.textMain : th.textMuted);
+        g.setFont(makeFont(9.4f, selected));
+        g.drawFittedText(title, in.toNearestInt(), juce::Justification::centredLeft, 2);
+    }
+
+private:
+    int index = 0;
+    bool selected = false;
+    juce::String title;
+    std::function<void(int)> pickCb;
+};
+
+// Complete 4-Tab Pro Settings Modal: Audio/Engine | Auto-Gain/Tuning | Visual (8 Swatches + 7 Lang Pills) | AI/Talk
 class SettingsOverlay : public juce::Component
 {
 public:
@@ -31,8 +96,8 @@ public:
 
         // ---- TAB 0: AUDIO & MOTOR ----
         addLabel(t0EngineLbl);
-        t0EngineBox.addItem("Live (~30ms Low Latency)", 1);
-        t0EngineBox.addItem("Studio HQ (6x Overlap + 4x OS)", 2);
+        t0EngineBox.addItem("Live (~5ms Ultra-Low Latency PSOLA)", 1);
+        t0EngineBox.addItem("Studio HQ (8x Overlap + 4x True-Peak)", 2);
         addAndMakeVisible(t0EngineBox);
 
         addAndMakeVisible(t0Os4xBtn);
@@ -76,19 +141,40 @@ public:
         t1RefA4Box.addItem("442 Hz (Orchestral)", 3);
         addAndMakeVisible(t1RefA4Box);
 
-        // ---- TAB 2: VISUAL & 7 LANGUAGES ----
+        // ---- TAB 2: VISUAL (8 SWATCH CIRCLES + 7 LANGUAGE PILLS) ----
         addLabel(t2ThemeLbl);
-        t2ThemeBox.addItem("Boutique Neon Cream (Default)", 1);
-        t2ThemeBox.addItem("Midnight Neon Studio", 2);
-        t2ThemeBox.addItem("Sunset Analog Gold", 3);
-        t2ThemeBox.onChange = [this]
+        for (int i = 0; i < 8; ++i)
         {
-            setActiveTheme(std::max(0, t2ThemeBox.getSelectedId() - 1));
-            syncThemeColours();
-            if (auto* p = getParentComponent())
-                p->repaint();
-        };
-        addAndMakeVisible(t2ThemeBox);
+            themeSwatches[static_cast<size_t>(i)] = std::make_unique<ThemeSwatchButton>(i, [this](int idx)
+            {
+                selectedTheme = std::clamp(idx, 0, 7);
+                setActiveTheme(selectedTheme);
+                updateSwatchSelection();
+                syncThemeColours();
+                if (auto* p = getParentComponent())
+                    p->repaint();
+            });
+            addAndMakeVisible(*themeSwatches[static_cast<size_t>(i)]);
+        }
+
+        addLabel(t2LangLbl);
+        static constexpr std::array<const char*, voxcraft::i18n::kNumLanguages> shortLangs {{
+            "PT-PT", "PT-BR", "EN", "ES", "FR", "DE", "IT"
+        }};
+        for (int i = 0; i < voxcraft::i18n::kNumLanguages; ++i)
+        {
+            auto& btn = langPills[static_cast<size_t>(i)];
+            btn.setButtonText(shortLangs[static_cast<size_t>(i)]);
+            btn.setClickingTogglesState(false);
+            btn.onClick = [this, i]
+            {
+                selectedLang = i;
+                voxcraft::i18n::setActiveLanguage(i);
+                updateLangPillStates();
+                refreshLocalizedStrings();
+            };
+            addAndMakeVisible(btn);
+        }
 
         addLabel(t2AnimLbl);
         t2AnimBox.addItem("Full (60 fps Fluid)", 1);
@@ -97,17 +183,12 @@ public:
         addAndMakeVisible(t2AnimBox);
 
         addLabel(t2SizeLbl);
-        t2SizeBox.addItem("Compact (1040 x 670)", 1);
-        t2SizeBox.addItem("Default (1200 x 760)", 2);
-        t2SizeBox.addItem("Large Studio (1360 x 840)", 3);
+        t2SizeBox.addItem("Compact (1060 x 690)", 1);
+        t2SizeBox.addItem("Default (1220 x 780)", 2);
+        t2SizeBox.addItem("Large Studio (1380 x 870)", 3);
         addAndMakeVisible(t2SizeBox);
 
         addAndMakeVisible(t2TooltipsBtn);
-
-        addLabel(t2LangLbl);
-        for (int i = 0; i < voxcraft::i18n::kNumLanguages; ++i)
-            t2LangBox.addItem(voxcraft::u8(voxcraft::i18n::getLanguageDisplayName(i)), i + 1);
-        addAndMakeVisible(t2LangBox);
 
         // ---- TAB 3: AI & VOICE (TALK) ----
         addLabel(t3ProvLbl);
@@ -157,7 +238,9 @@ public:
 
         cancelBtn.onClick = [this]
         {
-            setActiveTheme(processor.getPluginSettings().get().themeIndex);
+            const auto orig = processor.getPluginSettings().get();
+            setActiveTheme(orig.themeIndex);
+            voxcraft::i18n::setActiveLanguage(orig.uiLanguage);
             setVisible(false);
             if (changedCb) changedCb();
         };
@@ -196,6 +279,15 @@ public:
         t2SizeLbl.setText(voxcraft::i18n::tr(voxcraft::i18n::StrId::setWinSize), juce::dontSendNotification);
         t2TooltipsBtn.setButtonText(voxcraft::i18n::tr(voxcraft::i18n::StrId::setTooltips));
         t2LangLbl.setText(voxcraft::i18n::tr(voxcraft::i18n::StrId::setUiLang), juce::dontSendNotification);
+
+        static constexpr std::array<voxcraft::i18n::StrId, 8> themeIds {
+            voxcraft::i18n::StrId::theme0, voxcraft::i18n::StrId::theme1,
+            voxcraft::i18n::StrId::theme2, voxcraft::i18n::StrId::theme3,
+            voxcraft::i18n::StrId::theme4, voxcraft::i18n::StrId::theme5,
+            voxcraft::i18n::StrId::theme6, voxcraft::i18n::StrId::theme7
+        };
+        for (int i = 0; i < 8; ++i)
+            themeSwatches[static_cast<size_t>(i)]->setThemeTitle(voxcraft::i18n::tr(themeIds[static_cast<size_t>(i)]));
 
         t3ProvLbl.setText(voxcraft::i18n::tr(voxcraft::i18n::StrId::setAiProv), juce::dontSendNotification);
         t3KeyLbl.setText(voxcraft::i18n::tr(voxcraft::i18n::StrId::setApiKey), juce::dontSendNotification);
@@ -247,11 +339,13 @@ public:
         else if (std::abs(s.referenceA4Hz - 442.0f) < 2.0f) t1RefA4Box.setSelectedId(3, juce::dontSendNotification);
         else                                                t1RefA4Box.setSelectedId(1, juce::dontSendNotification);
 
-        t2ThemeBox.setSelectedId(std::clamp(s.themeIndex + 1, 1, 3), juce::dontSendNotification);
+        selectedTheme = std::clamp(s.themeIndex, 0, 7);
+        selectedLang  = std::clamp(s.uiLanguage, 0, voxcraft::i18n::kNumLanguages - 1);
+        updateSwatchSelection();
+        updateLangPillStates();
         t2AnimBox.setSelectedId(std::clamp(s.animationQuality + 1, 1, 3), juce::dontSendNotification);
         t2SizeBox.setSelectedId(std::clamp(s.uiSizePreset + 1, 1, 3), juce::dontSendNotification);
         t2TooltipsBtn.setToggleState(s.showTooltips, juce::dontSendNotification);
-        t2LangBox.setSelectedId(std::clamp(s.uiLanguage + 1, 1, voxcraft::i18n::kNumLanguages), juce::dontSendNotification);
 
         t3ProvBox.setSelectedId(static_cast<int>(c.provider) + 1, juce::dontSendNotification);
         t3KeyEdit.setText(c.apiKey, juce::dontSendNotification);
@@ -291,11 +385,15 @@ public:
         t1RefA4Lbl.setVisible(b);  t1RefA4Box.setVisible(b);
 
         const bool c = (activeTab == 2);
-        t2ThemeLbl.setVisible(c);  t2ThemeBox.setVisible(c);
+        t2ThemeLbl.setVisible(c);
+        for (auto& sw : themeSwatches)
+            sw->setVisible(c);
+        t2LangLbl.setVisible(c);
+        for (auto& lp : langPills)
+            lp.setVisible(c);
         t2AnimLbl.setVisible(c);   t2AnimBox.setVisible(c);
         t2SizeLbl.setVisible(c);   t2SizeBox.setVisible(c);
         t2TooltipsBtn.setVisible(c);
-        t2LangLbl.setVisible(c);   t2LangBox.setVisible(c);
 
         const bool d = (activeTab == 3);
         t3ProvLbl.setVisible(d);   t3ProvBox.setVisible(d);
@@ -315,14 +413,19 @@ public:
     {
         const auto th = currentTheme();
         titleLbl.setColour(juce::Label::textColourId, th.textMain);
-        saveBtn.setColour(juce::TextButton::buttonColourId, th.accentAI.withAlpha(0.32f));
+        saveBtn.setColour(juce::TextButton::buttonColourId, th.accentAI.withAlpha(0.34f));
         saveBtn.setColour(juce::TextButton::textColourOffId, th.accentAI.brighter(0.35f));
+        cancelBtn.setColour(juce::TextButton::buttonColourId, th.bgElevated);
+        cancelBtn.setColour(juce::TextButton::textColourOffId, th.textMain);
+
         for (auto* l : { &t0EngineLbl, &t0TalkSrcLbl, &t0ScanDurLbl,
                          &t1LufsLbl, &t1CeilLbl, &t1RefA4Lbl,
                          &t2ThemeLbl, &t2AnimLbl, &t2SizeLbl, &t2LangLbl,
                          &t3ProvLbl, &t3KeyLbl, &t3ModelLbl, &t3UrlLbl, &t3SpeechEngLbl, &t3SpeechLangLbl })
             l->setColour(juce::Label::textColourId, th.textMuted);
 
+        updateLangPillStates();
+        updateSwatchSelection();
         selectTab(activeTab);
     }
 
@@ -333,12 +436,12 @@ public:
         g.fillAll();
 
         auto modal = getModalBounds().toFloat();
-        drawGlassCard(g, modal, 16.0f, th.accentTune, true);
+        drawGlassCard(g, modal, 18.0f, th.accentTune, true);
     }
 
     void resized() override
     {
-        auto modal = getModalBounds().reduced(22, 18);
+        auto modal = getModalBounds().reduced(22, 16);
         titleLbl.setBounds(modal.removeFromTop(26));
         modal.removeFromTop(8);
 
@@ -347,7 +450,8 @@ public:
         for (int i = 0; i < 4; ++i)
             tabBtns[static_cast<size_t>(i)].setBounds(tabBar.getX() + i * (tw + 6), tabBar.getY(), tw, 30);
 
-        modal.removeFromTop(14);
+        modal.removeFromTop(12);
+
         auto btns = modal.removeFromBottom(32);
         saveBtn.setBounds(btns.removeFromRight(164));
         btns.removeFromRight(8);
@@ -359,7 +463,7 @@ public:
             auto r = modal.removeFromTop(h);
             l.setBounds(r.removeFromLeft(165));
             c.setBounds(r);
-            modal.removeFromTop(9);
+            modal.removeFromTop(8);
         };
 
         if (activeTab == 0)
@@ -381,10 +485,31 @@ public:
         }
         else if (activeTab == 2)
         {
-            row(t2ThemeLbl, t2ThemeBox);
-            row(t2AnimLbl, t2AnimBox);
-            row(t2SizeLbl, t2SizeBox);
-            row(t2LangLbl, t2LangBox);
+            t2ThemeLbl.setBounds(modal.removeFromTop(16));
+            modal.removeFromTop(4);
+            auto swGrid = modal.removeFromTop(84);
+            const int swW = (swGrid.getWidth() - 18) / 4;
+            const int swH = 38;
+            for (int i = 0; i < 8; ++i)
+            {
+                const int r = i / 4;
+                const int c = i % 4;
+                themeSwatches[static_cast<size_t>(i)]->setBounds(swGrid.getX() + c * (swW + 6),
+                                                                 swGrid.getY() + r * (swH + 6),
+                                                                 swW, swH);
+            }
+            modal.removeFromTop(10);
+
+            t2LangLbl.setBounds(modal.removeFromTop(16));
+            modal.removeFromTop(4);
+            auto lRow = modal.removeFromTop(28);
+            const int lw = (lRow.getWidth() - 6 * 5) / 7;
+            for (int i = 0; i < voxcraft::i18n::kNumLanguages; ++i)
+                langPills[static_cast<size_t>(i)].setBounds(lRow.getX() + i * (lw + 5), lRow.getY(), lw, 28);
+            modal.removeFromTop(10);
+
+            row(t2AnimLbl, t2AnimBox, 26);
+            row(t2SizeLbl, t2SizeBox, 26);
             t2TooltipsBtn.setBounds(modal.removeFromTop(26));
         }
         else
@@ -408,8 +533,29 @@ public:
 private:
     void addLabel(juce::Label& l)
     {
-        l.setFont(makeFont(11.4f, true));
+        l.setFont(makeFont(11.0f, true));
         addAndMakeVisible(l);
+    }
+
+    void updateSwatchSelection()
+    {
+        for (int i = 0; i < 8; ++i)
+            themeSwatches[static_cast<size_t>(i)]->setSelected(i == selectedTheme);
+    }
+
+    void updateLangPillStates()
+    {
+        const auto th = currentTheme();
+        for (int i = 0; i < voxcraft::i18n::kNumLanguages; ++i)
+        {
+            const bool active = (i == selectedLang);
+            auto& btn = langPills[static_cast<size_t>(i)];
+            btn.setToggleState(active, juce::dontSendNotification);
+            btn.setColour(juce::TextButton::buttonColourId, active ? th.accentTune.withAlpha(0.32f) : th.bgInput);
+            btn.setColour(juce::TextButton::buttonOnColourId, th.accentTune.withAlpha(0.42f));
+            btn.setColour(juce::TextButton::textColourOffId, active ? th.textMain : th.textMuted);
+            btn.setColour(juce::TextButton::textColourOnId, th.textMain);
+        }
     }
 
     void saveAllAndClose()
@@ -441,10 +587,10 @@ private:
         s.bypassLoudnessMatch   = t1BypassMatchBtn.getToggleState();
 
         // Tab 2
-        s.themeIndex       = std::clamp(t2ThemeBox.getSelectedId() - 1, 0, 2);
+        s.themeIndex       = std::clamp(selectedTheme, 0, 7);
         s.animationQuality = std::clamp(t2AnimBox.getSelectedId() - 1, 0, 2);
         s.uiSizePreset     = std::clamp(t2SizeBox.getSelectedId() - 1, 0, 2);
-        s.uiLanguage       = std::clamp(t2LangBox.getSelectedId() - 1, 0, voxcraft::i18n::kNumLanguages - 1);
+        s.uiLanguage       = std::clamp(selectedLang, 0, voxcraft::i18n::kNumLanguages - 1);
         s.showTooltips     = t2TooltipsBtn.getToggleState();
 
         // Tab 3
@@ -471,14 +617,16 @@ private:
 
     juce::Rectangle<int> getModalBounds() const
     {
-        const int w = std::min(700, std::max(340, getWidth() - 36));
-        const int h = std::min(480, std::max(300, getHeight() - 36));
+        const int w = std::min(740, std::max(360, getWidth() - 36));
+        const int h = std::min(510, std::max(320, getHeight() - 36));
         return juce::Rectangle<int>((getWidth() - w) / 2, (getHeight() - h) / 2, w, h);
     }
 
     VoxCraftAudioProcessor& processor;
     std::function<void()> changedCb;
     int activeTab = 0;
+    int selectedTheme = 0;
+    int selectedLang = 0;
 
     juce::Label titleLbl;
     std::array<juce::TextButton, 4> tabBtns;
@@ -495,7 +643,9 @@ private:
 
     // Tab 2
     juce::Label t2ThemeLbl, t2AnimLbl, t2SizeLbl, t2LangLbl;
-    juce::ComboBox t2ThemeBox, t2AnimBox, t2SizeBox, t2LangBox;
+    std::array<std::unique_ptr<ThemeSwatchButton>, 8> themeSwatches;
+    std::array<juce::TextButton, voxcraft::i18n::kNumLanguages> langPills;
+    juce::ComboBox t2AnimBox, t2SizeBox;
     juce::ToggleButton t2TooltipsBtn;
 
     // Tab 3

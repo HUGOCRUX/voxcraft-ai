@@ -22,8 +22,9 @@ struct SpaceParams
     float delayMix      = 14.0f;  // 0..100 %
     float delayFeedback = 28.0f;  // 0..85 %
     float delayTone     = -15.0f; // -100..+100 %
-    float spaceDuck     = 35.0f;  // 0..100 %
+    float spaceDuck     = 35.0f;  // 0..100 % Reverb ducking
     double hostBpm      = 120.0;
+    float delayDuck     = 45.0f;  // 0..100 % Independent Delay ducking
 };
 
 class SpaceModule
@@ -35,12 +36,10 @@ public:
     {
         sampleRate = std::max(8000.0, newSampleRate);
 
-        // Pre-delay up to 160 ms
         preDelayMax = static_cast<int>(sampleRate * 0.16) + 16;
         preDelayBuf[0].assign(static_cast<size_t>(preDelayMax), 0.0f);
         preDelayBuf[1].assign(static_cast<size_t>(preDelayMax), 0.0f);
 
-        // 4 input allpass diffusers per channel (prime ms)
         static constexpr std::array<float, 4> apMsL { 4.7f, 8.3f, 13.1f, 19.7f };
         static constexpr std::array<float, 4> apMsR { 5.3f, 9.1f, 14.3f, 21.1f };
         for (int s = 0; s < 4; ++s)
@@ -51,7 +50,6 @@ public:
             allpassBuf[1][static_cast<size_t>(s)].assign(static_cast<size_t>(lenR), 0.0f);
         }
 
-        // 8 FDN delay lines (prime lengths scaled by sizeScale up to 1.65x)
         static constexpr std::array<float, kNumFdnLines> baseFdnMs {
             29.7f, 34.3f, 41.9f, 48.7f, 56.3f, 65.9f, 74.1f, 85.3f
         };
@@ -61,12 +59,10 @@ public:
             fdnBuf[static_cast<size_t>(i)].assign(static_cast<size_t>(maxLen), 0.0f);
         }
 
-        // Stereo Delay line up to 3.0 seconds
         delayMaxSamples = std::max(1024, static_cast<int>(sampleRate * 3.0));
         delayBuf[0].assign(static_cast<size_t>(delayMaxSamples), 0.0f);
         delayBuf[1].assign(static_cast<size_t>(delayMaxSamples), 0.0f);
 
-        // Shimmer pitch grain buffer (~80 ms)
         shimmerLen = std::max(256, static_cast<int>(sampleRate * 0.080));
         shimmerBuf.assign(static_cast<size_t>(shimmerLen), 0.0f);
 
@@ -99,7 +95,11 @@ public:
 
         for (auto& b : delayBuf) std::fill(b.begin(), b.end(), 0.0f);
         delayWrite = 0;
-        delayTimeSmoothed = -1.0f;
+        delayTapASamp = -1.0f;
+        delayTapBSamp = -1.0f;
+        delayXfadePos = 0;
+        delayXfadeTotal = 0;
+
         delayLpState = { 0.0f, 0.0f };
         delayHpState = { 0.0f, 0.0f };
         revInHpState1 = { 0.0f, 0.0f };
@@ -114,10 +114,12 @@ public:
         shimmerReadB = static_cast<float>(shimmerLen) * 0.5f;
 
         duckEnv = 0.0f;
-        duckGainSmooth = 1.0f;
+        revDuckGainSmooth = 1.0f;
+        delDuckGainSmooth = 1.0f;
         revLevelSmooth = 0.0f;
         delLevelSmooth = 0.0f;
         duckGrDbAtomic.store(0.0f, std::memory_order_relaxed);
+        delDuckGrDbAtomic.store(0.0f, std::memory_order_relaxed);
         reverbLevelAtomic.store(0.0f, std::memory_order_relaxed);
         delayLevelAtomic.store(0.0f, std::memory_order_relaxed);
     }
@@ -130,6 +132,7 @@ public:
         if (! p.active)
         {
             duckGrDbAtomic.store(0.0f, std::memory_order_relaxed);
+            delDuckGrDbAtomic.store(0.0f, std::memory_order_relaxed);
             reverbLevelAtomic.store(0.0f, std::memory_order_relaxed);
             delayLevelAtomic.store(0.0f, std::memory_order_relaxed);
             return;
@@ -138,9 +141,6 @@ public:
         const int numCh = std::min(2, buffer.getNumChannels());
         const float sr = static_cast<float>(sampleRate);
 
-        // 14 Reverb Algorithm Profiles:
-        // Large Room, Short Plate, Dark Hall, Digital, Room, Plate, Sparkle,
-        // Bright Hall, Chamber, Clear Hall, Infinite, Vintage, Ambiance, Arena
         struct RevProfile
         {
             float preDelayMs;
@@ -178,7 +178,6 @@ public:
 
         const int preDelaySamp = std::clamp(static_cast<int>(rp.preDelayMs * 0.001f * sr), 1, preDelayMax - 2);
 
-        // Compute FDN line lengths and per-line feedback gains
         static constexpr std::array<float, kNumFdnLines> baseFdnMs {
             29.7f, 34.3f, 41.9f, 48.7f, 56.3f, 65.9f, 74.1f, 85.3f
         };
@@ -194,36 +193,42 @@ public:
             lineGains[static_cast<size_t>(i)] = std::clamp(g, 0.05f, (p.reverbType == 10) ? 0.9975f : 0.995f);
         }
 
-        // Damping & tone filter coeffs
         const float dampHzAdj = std::clamp(rp.dampHz * std::pow(2.0f, revToneNorm * 0.85f), 1100.0f, sr * 0.42f);
         const float fdnLpAlpha = 1.0f - std::exp(-2.0f * 3.1415926535f * dampHzAdj / sr);
         const float fdnHpAlpha = std::exp(-2.0f * 3.1415926535f * rp.hpHz / sr);
         const float lfoInc = (2.0f * 3.1415926535f * rp.modRateHz) / sr;
 
-        // Output Reverb Tone tilt filter
         const float revOutLpAlpha = 1.0f - std::exp(-2.0f * 3.1415926535f * 3200.0f / sr);
         const float revOutHpAlpha = std::exp(-2.0f * 3.1415926535f * 380.0f / sr);
 
-        // Abbey Road Pre-Reverb Vocal EQ shaping (keeps mud & sibilance out of reverb tail)
         const float abbeyHpHz      = std::clamp(330.0f - revToneNorm * 55.0f, 250.0f, 420.0f);
         const float abbeyLpHz      = std::clamp(6800.0f + revToneNorm * 1600.0f, 4800.0f, std::min(9200.0f, sr * 0.42f));
         const float abbeyHpAlpha   = std::exp(-2.0f * 3.1415926535f * abbeyHpHz / sr);
         const float abbeyLpAlpha   = 1.0f - std::exp(-2.0f * 3.1415926535f * abbeyLpHz / sr);
 
-        // Musical logarithmic reverb mix scaling + clean dry blend
         const float revMixCurve    = std::pow(revMixNorm, 1.28f) * 1.05f;
 
-        // Delay parameters
+        // Tempo-synced Delay parameters + Dual-Tap 40 ms Click-Free Crossfade (zero doppler sweep on division switch!)
         const double bpm = std::clamp(p.hostBpm, 40.0, 240.0);
         const double quarterSec = 60.0 / bpm;
         static constexpr std::array<double, 12> divBeats {
             4.0, 2.0, 3.0, 1.0, 1.5, 2.0 / 3.0, 0.5, 0.75, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.0
         };
-        double targetDelaySec = (p.delaySyncDiv == 11) ? 0.095 : quarterSec * divBeats[static_cast<size_t>(std::clamp(p.delaySyncDiv, 0, 11))];
+        const double targetDelaySec = (p.delaySyncDiv == 11) ? 0.095 : quarterSec * divBeats[static_cast<size_t>(std::clamp(p.delaySyncDiv, 0, 11))];
         const float targetDelaySamp = std::clamp(static_cast<float>(targetDelaySec * sampleRate),
                                                  16.0f, static_cast<float>(delayMaxSamples - 4));
-        if (delayTimeSmoothed < 0.0f)
-            delayTimeSmoothed = targetDelaySamp;
+        if (delayTapASamp < 0.0f)
+        {
+            delayTapASamp = targetDelaySamp;
+            delayTapBSamp = targetDelaySamp;
+            delayXfadeTotal = 0;
+        }
+        else if (delayXfadeTotal == 0 && std::abs(targetDelaySamp - delayTapASamp) > 64.0f)
+        {
+            delayTapBSamp = targetDelaySamp;
+            delayXfadeTotal = std::max(128, static_cast<int>(std::round(sampleRate * 0.040)));
+            delayXfadePos = 0;
+        }
         const float delSmoothAlpha = 1.0f - std::exp(-1.0f / (0.045f * sr));
 
         const float delMixNorm  = p.delayOn ? std::clamp(p.delayMix / 100.0f, 0.0f, 1.0f) : 0.0f;
@@ -234,14 +239,16 @@ public:
         const float delLpAlpha  = 1.0f - std::exp(-2.0f * 3.1415926535f * delLpHz / sr);
         const float delHpAlpha  = std::exp(-2.0f * 3.1415926535f * delHpHz / sr);
 
-        // Ducking coefficients
-        const float duckNorm = std::clamp(p.spaceDuck / 100.0f, 0.0f, 1.0f);
-        const float envAtk   = 1.0f - std::exp(-1.0f / (0.008f * sr));
-        const float envRel   = 1.0f - std::exp(-1.0f / (0.180f * sr));
-        const float duckAtk  = 1.0f - std::exp(-1.0f / (0.014f * sr));
-        const float duckRel  = 1.0f - std::exp(-1.0f / (0.240f * sr));
+        // Independent Reverb & Delay Ducking controls
+        const float revDuckNorm = std::clamp(p.spaceDuck / 100.0f, 0.0f, 1.0f);
+        const float delDuckNorm = std::clamp(p.delayDuck / 100.0f, 0.0f, 1.0f);
+        const float envAtk      = 1.0f - std::exp(-1.0f / (0.008f * sr));
+        const float envRel      = 1.0f - std::exp(-1.0f / (0.180f * sr));
+        const float duckAtk     = 1.0f - std::exp(-1.0f / (0.014f * sr));
+        const float duckRel     = 1.0f - std::exp(-1.0f / (0.240f * sr));
 
-        float maxDuckDb = 0.0f;
+        float maxRevDuckDb = 0.0f;
+        float maxDelDuckDb = 0.0f;
         float* ch0 = buffer.getWritePointer(0);
         float* ch1 = (numCh > 1) ? buffer.getWritePointer(1) : nullptr;
 
@@ -251,29 +258,30 @@ public:
             const float dryR = ch1 ? ch1[i] : dryL;
             const float dryMono = 0.5f * (dryL + dryR);
 
-            // Track vocal envelope for Space Ducking
+            // Track vocal envelope for independent Reverb & Delay Ducking
             const float dryAbs = std::abs(dryMono);
             duckEnv += ((dryAbs > duckEnv) ? envAtk : envRel) * (dryAbs - duckEnv);
 
-            float targetDuckGain = 1.0f;
-            if (duckNorm > 0.01f && duckEnv > 0.012f)
-            {
-                const float excess = std::clamp((duckEnv - 0.012f) * 9.0f, 0.0f, 1.0f);
-                const float maxAtten = 1.0f - 0.87f * duckNorm;
-                targetDuckGain = 1.0f - (1.0f - maxAtten) * excess;
-            }
-            duckGainSmooth += ((targetDuckGain < duckGainSmooth) ? duckAtk : duckRel) * (targetDuckGain - duckGainSmooth);
-            if (duckGainSmooth < 0.999f)
-            {
-                const float db = -20.0f * std::log10(std::max(0.05f, duckGainSmooth));
-                if (db > maxDuckDb) maxDuckDb = db;
-            }
+            const float excess = (duckEnv > 0.012f) ? std::clamp((duckEnv - 0.012f) * 9.0f, 0.0f, 1.0f) : 0.0f;
+
+            float targetRevDuck = 1.0f;
+            if (revDuckNorm > 0.01f && excess > 0.0f)
+                targetRevDuck = 1.0f - (0.87f * revDuckNorm) * excess;
+            revDuckGainSmooth += ((targetRevDuck < revDuckGainSmooth) ? duckAtk : duckRel) * (targetRevDuck - revDuckGainSmooth);
+            if (revDuckGainSmooth < 0.999f)
+                maxRevDuckDb = std::max(maxRevDuckDb, -20.0f * std::log10(std::max(0.05f, revDuckGainSmooth)));
+
+            float targetDelDuck = 1.0f;
+            if (delDuckNorm > 0.01f && excess > 0.0f)
+                targetDelDuck = 1.0f - (0.90f * delDuckNorm) * excess;
+            delDuckGainSmooth += ((targetDelDuck < delDuckGainSmooth) ? duckAtk : duckRel) * (targetDelDuck - delDuckGainSmooth);
+            if (delDuckGainSmooth < 0.999f)
+                maxDelDuckDb = std::max(maxDelDuckDb, -20.0f * std::log10(std::max(0.05f, delDuckGainSmooth)));
 
             // -------- REVERB (Abbey Road Pre-EQ + 8-channel Hadamard FDN) --------
             float revOutL = 0.0f, revOutR = 0.0f;
             if (revMixNorm > 0.002f)
             {
-                // Abbey Road style pre-reverb conditioning (2-pole HPF ~280-380Hz + 1-pole LPF ~6-8kHz)
                 revInHpState1[0] = (1.0f - abbeyHpAlpha) * dryL + abbeyHpAlpha * revInHpState1[0];
                 const float h1L = dryL - revInHpState1[0];
                 revInHpState2[0] = (1.0f - abbeyHpAlpha) * h1L + abbeyHpAlpha * revInHpState2[0];
@@ -286,7 +294,6 @@ public:
                 const float h2R = h1R - revInHpState2[1];
                 revInLpState[1] += abbeyLpAlpha * (h2R - revInLpState[1]);
 
-                // Pre-delay
                 preDelayBuf[0][static_cast<size_t>(preDelayWrite)] = revInLpState[0];
                 preDelayBuf[1][static_cast<size_t>(preDelayWrite)] = revInLpState[1];
                 const int pdRead = (preDelayWrite - preDelaySamp + preDelayMax) % preDelayMax;
@@ -294,7 +301,6 @@ public:
                 float xR = preDelayBuf[1][static_cast<size_t>(pdRead)];
                 preDelayWrite = (preDelayWrite + 1) % preDelayMax;
 
-                // 4 Input Allpass Diffusers
                 const float diffG = rp.diffusion * 0.72f;
                 for (int s = 0; s < 4; ++s)
                 {
@@ -302,7 +308,6 @@ public:
                     xR = processAllpass(allpassBuf[1][static_cast<size_t>(s)], allpassIdx[1][static_cast<size_t>(s)], xR, diffG);
                 }
 
-                // Read 8 modulated FDN lines
                 std::array<float, kNumFdnLines> lineRead {};
                 for (int l = 0; l < kNumFdnLines; ++l)
                 {
@@ -374,22 +379,44 @@ public:
                 }
             }
 
-            // -------- TEMPO-SYNCED PING-PONG DELAY --------
+            // -------- TEMPO-SYNCED PING-PONG DELAY (Click-Free Dual-Tap Crossfade) --------
             float delOutL = 0.0f, delOutR = 0.0f;
             if (p.delayOn && delMixNorm > 0.002f)
             {
-                delayTimeSmoothed += delSmoothAlpha * (targetDelaySamp - delayTimeSmoothed);
+                auto readDelayTap = [&](int ch, float sampDelay) -> float
+                {
+                    float rpPos = static_cast<float>(delayWrite) - sampDelay;
+                    while (rpPos < 0.0f) rpPos += static_cast<float>(delayMaxSamples);
+                    const int idx0 = static_cast<int>(rpPos) % delayMaxSamples;
+                    const int idx1 = (idx0 + 1) % delayMaxSamples;
+                    const float frac = rpPos - std::floor(rpPos);
+                    return delayBuf[static_cast<size_t>(ch)][static_cast<size_t>(idx0)] * (1.0f - frac)
+                         + delayBuf[static_cast<size_t>(ch)][static_cast<size_t>(idx1)] * frac;
+                };
 
-                float rpPos = static_cast<float>(delayWrite) - delayTimeSmoothed;
-                while (rpPos < 0.0f) rpPos += static_cast<float>(delayMaxSamples);
-                const int idx0 = static_cast<int>(rpPos) % delayMaxSamples;
-                const int idx1 = (idx0 + 1) % delayMaxSamples;
-                const float frac = rpPos - std::floor(rpPos);
-
-                const float rawL = delayBuf[0][static_cast<size_t>(idx0)] * (1.0f - frac)
-                                 + delayBuf[0][static_cast<size_t>(idx1)] * frac;
-                const float rawR = delayBuf[1][static_cast<size_t>(idx0)] * (1.0f - frac)
-                                 + delayBuf[1][static_cast<size_t>(idx1)] * frac;
+                float rawL = 0.0f, rawR = 0.0f;
+                if (delayXfadeTotal > 0)
+                {
+                    const float alpha = std::clamp(static_cast<float>(delayXfadePos) / static_cast<float>(delayXfadeTotal), 0.0f, 1.0f);
+                    const float aL = readDelayTap(0, delayTapASamp);
+                    const float aR = readDelayTap(1, delayTapASamp);
+                    const float bL = readDelayTap(0, delayTapBSamp);
+                    const float bR = readDelayTap(1, delayTapBSamp);
+                    rawL = aL * (1.0f - alpha) + bL * alpha;
+                    rawR = aR * (1.0f - alpha) + bR * alpha;
+                    if (++delayXfadePos >= delayXfadeTotal)
+                    {
+                        delayTapASamp = delayTapBSamp;
+                        delayXfadeTotal = 0;
+                        delayXfadePos = 0;
+                    }
+                }
+                else
+                {
+                    delayTapASamp += delSmoothAlpha * (targetDelaySamp - delayTapASamp);
+                    rawL = readDelayTap(0, delayTapASamp);
+                    rawR = readDelayTap(1, delayTapASamp);
+                }
 
                 delayLpState[0] += delLpAlpha * (rawL - delayLpState[0]);
                 delayLpState[1] += delLpAlpha * (rawR - delayLpState[1]);
@@ -408,9 +435,9 @@ public:
                 delayWrite = (delayWrite + 1) % delayMaxSamples;
             }
 
-            // Combine dry + ducked Space tails
-            const float wetGainRev = revMixCurve * duckGainSmooth;
-            const float wetGainDel = delMixNorm * duckGainSmooth;
+            // Combine dry + independently ducked Reverb & Delay tails
+            const float wetGainRev = revMixCurve * revDuckGainSmooth;
+            const float wetGainDel = delMixNorm * delDuckGainSmooth;
             const float dryGain    = 1.0f - 0.16f * revMixNorm;
 
             const float wRevL = revOutL * wetGainRev;
@@ -428,14 +455,16 @@ public:
                 ch1[i] = dryR * dryGain + wRevR + wDelR;
         }
 
-        duckGrDbAtomic.store(maxDuckDb, std::memory_order_relaxed);
+        duckGrDbAtomic.store(maxRevDuckDb, std::memory_order_relaxed);
+        delDuckGrDbAtomic.store(maxDelDuckDb, std::memory_order_relaxed);
         reverbLevelAtomic.store(std::clamp(revLevelSmooth * 2.4f, 0.0f, 1.0f), std::memory_order_relaxed);
         delayLevelAtomic.store(std::clamp(delLevelSmooth * 2.4f, 0.0f, 1.0f), std::memory_order_relaxed);
     }
 
-    float getDuckGrDb() const noexcept     { return duckGrDbAtomic.load(std::memory_order_relaxed); }
-    float getReverbLevel01() const noexcept{ return reverbLevelAtomic.load(std::memory_order_relaxed); }
-    float getDelayLevel01() const noexcept { return delayLevelAtomic.load(std::memory_order_relaxed); }
+    float getDuckGrDb() const noexcept      { return duckGrDbAtomic.load(std::memory_order_relaxed); }
+    float getDelayDuckGrDb() const noexcept { return delDuckGrDbAtomic.load(std::memory_order_relaxed); }
+    float getReverbLevel01() const noexcept { return reverbLevelAtomic.load(std::memory_order_relaxed); }
+    float getDelayLevel01() const noexcept  { return delayLevelAtomic.load(std::memory_order_relaxed); }
 
     static float getEffectiveDelayMs(int syncDiv, double hostBpm) noexcept
     {
@@ -463,7 +492,6 @@ private:
 
     static inline void hadamard8(std::array<float, kNumFdnLines>& x) noexcept
     {
-        // Fast Walsh-Hadamard butterfly scaled by 1/sqrt(8)
         for (int i = 0; i < 8; i += 2)
         {
             const float a = x[static_cast<size_t>(i)];
@@ -536,7 +564,11 @@ private:
     int delayMaxSamples = 144000;
     std::array<std::vector<float>, 2> delayBuf;
     int delayWrite = 0;
-    float delayTimeSmoothed = 24000.0f;
+    float delayTapASamp = -1.0f;
+    float delayTapBSamp = -1.0f;
+    int delayXfadePos = 0;
+    int delayXfadeTotal = 0;
+
     std::array<float, 2> delayLpState {};
     std::array<float, 2> delayHpState {};
     std::array<float, 2> revInHpState1 {};
@@ -552,10 +584,12 @@ private:
     float shimmerReadB = 2048.0f;
 
     float duckEnv = 0.0f;
-    float duckGainSmooth = 1.0f;
+    float revDuckGainSmooth = 1.0f;
+    float delDuckGainSmooth = 1.0f;
     float revLevelSmooth = 0.0f;
     float delLevelSmooth = 0.0f;
     std::atomic<float> duckGrDbAtomic    { 0.0f };
+    std::atomic<float> delDuckGrDbAtomic { 0.0f };
     std::atomic<float> reverbLevelAtomic { 0.0f };
     std::atomic<float> delayLevelAtomic  { 0.0f };
 };

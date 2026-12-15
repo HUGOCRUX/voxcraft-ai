@@ -45,10 +45,10 @@ public:
         addAndMakeVisible(replyBox);
 
         static const std::array<const char*, 6> chipPrompts {{
-            "JVKE modern falsetto pop",
-            "Bryant Barnes smooth melancholic R&B",
+            "The Neighbourhood sweater weather indie R&B",
+            "Michael Jackson 1982 Thriller punch",
             "XXXTENTACION 2017 lo-fi sad vocal",
-            "Chris Grey dark moody R&B",
+            "JVKE modern falsetto pop",
             "Background vocals cama larga e suave",
             "melhora a minha voz"
         }};
@@ -92,10 +92,10 @@ public:
 
         if (quickButtons.size() >= 6)
         {
-            quickButtons[0]->setButtonText("JVKE");
-            quickButtons[1]->setButtonText("Bryant Barnes");
+            quickButtons[0]->setButtonText("The Neighbourhood");
+            quickButtons[1]->setButtonText("Michael Jackson");
             quickButtons[2]->setButtonText("XXXTENTACION 17");
-            quickButtons[3]->setButtonText("Chris Grey");
+            quickButtons[3]->setButtonText("JVKE");
             quickButtons[4]->setButtonText(voxcraft::i18n::tr(voxcraft::i18n::StrId::chipBgv));
             quickButtons[5]->setButtonText(voxcraft::i18n::tr(voxcraft::i18n::StrId::chipFixVoice));
         }
@@ -267,7 +267,7 @@ public:
         if (prof.hasSignal)
         {
             const auto& keys = voxcraft::params::keyChoices();
-            dnaSummary << prof.registerLabel << " (" << prof.rangeLabel << ")  •  "
+            dnaSummary << prof.registerLabel << " (" << prof.rangeLabel << ")  |  Sug: "
                        << keys[static_cast<size_t>(std::clamp(prof.detectedKey, 0, 11))]
                        << (prof.detectedScale == 1 ? " Maj" : " Min");
         }

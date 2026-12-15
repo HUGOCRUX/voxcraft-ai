@@ -60,11 +60,10 @@ public:
             g.drawEllipse(cx - pulse * 1.15f, cy - pulse * 1.15f, pulse * 2.30f, pulse * 2.30f, 1.3f);
         }
 
-        // Soft cast drop shadow
-        g.setColour(juce::Colours::black.withAlpha(0.38f));
-        g.fillEllipse(cx - r - 1.0f, cy - r + 2.5f, (r + 1.0f) * 2.0f, (r + 1.0f) * 2.0f);
+        // Cast shadow & recessed collar
+        g.setColour(juce::Colours::black.withAlpha(0.42f));
+        g.fillEllipse(cx - r - 1.0f, cy - r + 2.8f, (r + 1.0f) * 2.0f, (r + 1.0f) * 2.0f);
 
-        // Recessed chrome collar ring
         g.setColour(th.bezelDark.darker(0.35f));
         g.fillEllipse(cx - r - 2.5f, cy - r - 2.5f, (r + 2.5f) * 2.0f, (r + 2.5f) * 2.0f);
 
@@ -76,7 +75,7 @@ public:
         g.setGradientFill(btnG);
         g.fillEllipse(cx - r, cy - r, diam, diam);
 
-        g.setColour(juce::Colours::white.withAlpha(0.36f));
+        g.setColour(juce::Colours::white.withAlpha(0.38f));
         g.drawEllipse(cx - r + 1.5f, cy - r + 1.5f, diam - 3.0f, diam - 3.0f, 1.5f);
 
         // Vector Microphone Glyph
@@ -92,7 +91,7 @@ public:
         g.drawLine(cx - mw * 0.55f, cy + mh * 0.65f, cx + mw * 0.55f, cy + mh * 0.65f, 2.2f);
 
         g.setColour(listening ? th.talkBg : th.hwTextMain);
-        g.setFont(voxcraft::ui::makeFont(10.2f, true));
+        g.setFont(voxcraft::ui::makeFont(10.0f, true));
         const juce::String txt = listening
             ? voxcraft::i18n::tr(voxcraft::i18n::StrId::talkListening)
             : (transcribing ? voxcraft::i18n::tr(voxcraft::i18n::StrId::talkThinking)
@@ -121,7 +120,7 @@ public:
     void resized() override;
     void mouseDown(const juce::MouseEvent&) override;
 
-    void selectMonitorTab(int idx) { monitorStage.selectTab(idx); }
+    void selectMonitorTab(int idx);
     void applyThemeIndex(int idx);
     void applyLanguageIndex(int langIdx);
     void openPresetBrowser() { presetBrowser.openBrowser(); }
@@ -129,6 +128,16 @@ public:
     bool isPresetBrowserVisible() const noexcept { return presetBrowser.isVisible(); }
 
 private:
+    struct MagicBolt
+    {
+        juce::Point<float> from;
+        juce::Point<float> to;
+        float life = 0.0f;
+        float maxLife = 0.40f;
+        uint32_t seed = 1;
+        juce::Colour colour;
+    };
+
     void timerCallback() override;
     void updateTimerRate();
     void syncTooltipsFromSettings();
@@ -136,8 +145,13 @@ private:
     void showSavePresetBar(bool show);
     void refreshHeaderState();
     void refreshLocalizedStrings();
+    void refreshBendButtons();
+    void updateContextualConsoleVisibility();
+    void layoutContextualConsole(juce::Rectangle<int> centerArea);
     void handleTalkClicked();
     void applyWindowSizeFromSettings();
+    void spawnMagicBoltToComponent(juce::Component& target, bool forceBypassCooldown = false);
+    void spawnMagicBoltToPoint(juce::Point<float> destPoint, bool forceBypassCooldown = false);
     static void enableModuleIfOff(juce::AudioProcessorValueTreeState& apvts, const char* paramId);
 
     VoxCraftAudioProcessor& audioProcessor;
@@ -145,49 +159,71 @@ private:
     std::unique_ptr<juce::TooltipWindow> tooltipWindow;
     voxcraft::ai::SpeechRecognizer talkRecognizer;
 
-    // Header bar controls
+    // Clean Top Hardware Bezel controls
     juce::TextButton guideBtn, prevPresetBtn, presetMenuBtn, favPresetBtn, nextPresetBtn, savePresetBtn;
-    juce::TextButton engineModeBtn, analyzeVoiceBtn, autoGainBtn;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> autoGainAtt;
-    juce::TextButton undoBtn, redoBtn, abBtn, copyAbBtn, settingsBtn;
+    juce::TextButton undoBtn, redoBtn;
 
     // Inline save-preset bar
     juce::TextEditor saveNameEdit;
     juce::TextButton saveConfirmBtn, saveCancelBtn;
     bool showingSaveBar = false;
-
-    // Quick Help Guide modal toggle
     bool showingGuideModal = false;
 
-    // Header mini I/O/Pan/Mix knobs + stereo LED meters (clickable clip clear)
-    voxcraft::ui::LabeledKnob inKnob, panKnob, mixKnob, outKnob;
+    // Unclipped 3D Mini Hardware Dials (IN / PAN / MIX / OUT) + clickable clip meters
+    voxcraft::ui::MiniHardwareKnob inKnob, panKnob, mixKnob, outKnob;
     float inPeakL = 0.0f, inPeakR = 0.0f;
     float outPeakL = 0.0f, outPeakR = 0.0f;
     bool inClipped = false, outClipped = false;
 
-    // Center Hero Stage (Monitor + 3D Animated Mascot Capsule)
+    // Center Hero Stage (Recessed CRT Bezel + 3D VoxBot Capsule)
     voxcraft::ui::MonitorStageComponent monitorStage;
     voxcraft::ui::MascotCapsuleComponent mascotCapsule;
 
-    // Bottom Tactile Macro Console (TALK + 5 Big 3D Fluted Knobs + BYPASS)
+    // Bottom Console Left & Right Hardware Pods
     TalkHardwareButton talkButton;
-    voxcraft::ui::LabeledKnob macroTune, macroClarity, macroComp, macroReverb, macroDelay;
     juce::TextButton bypassBtn;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> bypassAtt;
+
+    // Contextual Bottom Hardware Console Views (all attached permanently, toggled per active tab)
+    // Tab 0 / 7 / 8 (Home / DNA / Settings): 5 big Macro 3D knobs
+    voxcraft::ui::LabeledKnob macroTune, macroClarity, macroComp, macroReverb, macroDelay;
+    // Tab 1 (Tune): Retune hero knob + Bend octave buttons + 4 Vertical Tactile Faders
+    voxcraft::ui::LabeledKnob tuneSpeedHw;
+    juce::TextButton bendDownBtn, bendOffBtn, bendUpBtn;
+    voxcraft::ui::VerticalTactileFader tuneDetuneFader, tuneFormantFader, tuneBendMixFader, tuneMixFader;
+    // Tab 2 (Cleanup): 4 Hardware Knobs
+    voxcraft::ui::LabeledKnob cleanDeessHw, cleanFocusHw, cleanGateThrHw, cleanGateAmtHw;
+    // Tab 3 (Tone): 5 Hardware Knobs
+    voxcraft::ui::LabeledKnob toneLowCutHw, toneLowHw, toneMidHw, toneHighHw, toneAirHw;
+    // Tab 4 (Dynamics): 4 Hardware Knobs
+    voxcraft::ui::LabeledKnob dynCompHw, dynGlueHw, dynTapeHw, dynExciterHw;
+    // Tab 5 (Space): Reverb/Delay knobs + Twin Vertical Rev/Del Ducking Faders
+    voxcraft::ui::LabeledKnob spaceRevHw, spaceRevTimeHw, spaceDelHw;
+    voxcraft::ui::VerticalTactileFader spaceRevDuckFader, spaceDelDuckFader;
+    // Tab 6 (FX): FX1/FX2 Amount Hardware Knobs + +SPACE Keycaps
+    voxcraft::ui::LabeledKnob fx1AmtHw, fx2AmtHw;
+    juce::TextButton fx1PostBtn, fx2PostBtn;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> fx1PostAtt, fx2PostAtt;
 
     voxcraft::ui::PresetBrowserOverlay presetBrowser;
     voxcraft::ui::SettingsOverlay settingsOverlay;
 
-    juce::Rectangle<int> monitorBezelBounds;
+    juce::Rectangle<int> monitorBezelBounds, crtInnerBounds;
     juce::Rectangle<int> metersBounds;
+    juce::Rectangle<int> bottomConsoleBounds;
     juce::Rectangle<int> leftHandleBounds, rightHandleBounds;
 
+    std::vector<MagicBolt> activeBolts;
+    double lastBoltSpawnMs = 0.0;
+    uint32_t boltSeedCounter = 101u;
+
     bool lastBypassState = false;
-    bool lastAutoGainState = false;
-    int  lastEngineMode = 1;
-    int  lastAgStateInt = 0;
-    int  currentTimerHz = 60;
-    voxcraft::ai::ScanState lastVoiceScanState = voxcraft::ai::ScanState::Idle;
+    int lastEngineMode = -1;
+    int lastRecMuteMode = -1;
+    float lastShownLatencyMs = -1.0f;
+    int lastBendChoice = -1;
+    int currentTimerHz = 60;
+    voxcraft::ai::AutoKeyState lastAutoKeyState = voxcraft::ai::AutoKeyState::Idle;
     float animPhase = 0.0f;
     float presetSplashTimer = 0.0f;
 

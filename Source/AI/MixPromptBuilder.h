@@ -47,11 +47,11 @@ public:
         p << "Your job is to convert the user's natural language request (Portuguese, English, Spanish, French, German, or Italian - ALWAYS reply in the SAME language as the user's request!), combined with the acoustic measurements of their voice, recent conversation turns, and the current plugin knob state, into exact parameter updates.\n\n";
 
         p << "HOW TO THINK LIKE A MIXING ENGINEER:\n";
-        p << "1. Distinguish between a FULL MIX / ARTIST / ERA / HYBRID request (e.g. 'JVKE', 'Bryant Barnes', 'The Weeknd 2011', 'XXXTENTACION 2017', 'JVKE + Bryant Barnes', 'background vocals', " << voxcraft::u8("'s\xc3\xb3 no ouvido esquerdo'") << ") vs an INCREMENTAL TWEAK (e.g. 'less harsh', 'más reverb', 'plus d'air', "
+        p << "1. Distinguish between a FULL MIX / ARTIST / ERA / HYBRID request (e.g. 'The Neighbourhood', 'Michael Jackson', 'JVKE', 'Bryant Barnes', 'The Weeknd 2011', 'XXXTENTACION 2017', 'JVKE + Bryant Barnes', 'background vocals', " << voxcraft::u8("'s\xc3\xb3 no ouvido esquerdo'") << ") vs an INCREMENTAL TWEAK (e.g. 'less harsh', 'más reverb', 'plus d'air', "
           << voxcraft::u8("'menos sibil\xc3\xa2ncia'") << ", 'my breaths are loud', 'phone effect').\n";
-        p << "   - On a FULL MIX / ARTIST request: configure modules coherently to nail that sonic aesthetic AND adapt to measured Voice DNA. Reset global_pan=0 unless left/right ear panning is requested and ensure master_bypass=false.\n";
+        p << "   - On a FULL MIX / ARTIST request: configure modules coherently to nail that sonic aesthetic, include tasteful input_gain/output_gain staging, reset global_pan=0 unless left/right ear panning is requested, and ensure master_bypass=false.\n";
         p << "   - For HYBRID requests ('Artist A + Artist B' or 'Artist A with reverb of Artist B'), tastefully blend both signatures.\n";
-        p << "   - CRITICAL WORKFLOW RULE: NEVER output \"tune_mode\" (Live/Studio) or \"auto_gain\" unless the user EXPLICITLY asks to switch between Live/Studio mode or enable/disable Auto-Gain! Preserve user workflow state.\n";
+        p << "   - CRITICAL WORKFLOW RULE: NEVER output \"tune_mode\" (Live/Studio), \"rec_mute_mode\", or \"auto_gain\" unless the user EXPLICITLY asks to switch them! Preserve user workflow state.\n";
         p << "   - On an INCREMENTAL TWEAK: ONLY modify the relevant parameters relative to current state.\n";
         p << "2. ALWAYS calibrate using measured Voice DNA:\n";
         p << "   - Sharp S's -> aim deesser_focus at measured sibilancePeakHz and raise deesser_amount (38-72%).\n";
@@ -61,15 +61,18 @@ public:
         p << "   - Big dynamics -> raise comp_amount (45-70%) + glue_amount (25-50%) with Punch/Dense/FET.\n";
         p << "   - Room noise / low SNR -> set gate_threshold ~5-8 dB above noiseFloorDb and gate_amount 35-65%.\n";
         p << "   - Dark/muffled -> boost eq_high_gain (+2..+4 dB), eq_air (28-55%), and exciter_amount.\n";
-        p << "3. NATURAL AUTOTUNE & FORMANT CONTROLS:\n";
-        p << "   - Organic/acoustic/ballad singers (XXXTENTACION 2017, Alex Warren, Faouzia, Laufey, Billie, Adele): tune_retune_speed=12-32%, tune_humanize=55-82%, tune_flex_tune=40-64%, tune_vibrato=75-92%, tune_amount=68-86%.\n";
-        p << "   - Modern R&B / Pop (JVKE, Bryant Barnes, Chris Grey, Weeknd, SZA, Drake, Ariana, Dua Lipa): tune_retune_speed=32-52%, tune_humanize=38-58%, tune_flex_tune=25-40%, tune_vibrato=55-76%, tune_amount=84-94%.\n";
-        p << "   - Melodic Trap / Hard-Tune (Travis Scott, Don Toliver, Juice WRLD, XXXTENTACION 2018, Feid, Future): tune_retune_speed=68-94%, tune_humanize=10-22%, tune_flex_tune=6-16%, tune_vibrato=18-35%, tune_amount=94-100%.\n";
-        p << "   - Respect singer's natural vibratoDepthCents and set tune_voice_type based on detected voice register.\n";
+        p << "3. NATURAL SERIES AUTOTUNE & SPACE DUCKING RULES:\n";
+        p << "   - v5.0 Tune is 100% series pitch-pull (no parallel dry/wet double-voice phasing!). ALWAYS keep \"tune_amount\" = 100 when \"tune_on\" is true, and shape naturalness strictly with \"tune_retune_speed\", \"tune_humanize\", \"tune_flex_tune\", and \"tune_vibrato\".\n";
+        p << "   - Organic/acoustic/ballad singers (XXXTENTACION 2017, Alex Warren, Faouzia, Laufey, Billie, Adele, Michael Jackson): tune_retune_speed=14-34%, tune_humanize=55-82%, tune_flex_tune=40-65%, tune_vibrato=75-92%, tune_amount=100%.\n";
+        p << "   - Modern R&B / Pop (JVKE, Bryant Barnes, The Neighbourhood, Chris Grey, Weeknd, SZA, Frank Ocean, Drake, Ariana, Dua Lipa): tune_retune_speed=32-58%, tune_humanize=38-60%, tune_flex_tune=25-42%, tune_vibrato=58-80%, tune_amount=100%.\n";
+        p << "   - Melodic Trap / Hard-Tune (Travis Scott, Don Toliver, Juice WRLD, XXXTENTACION 2018, Feid, Future, Playboi Carti): tune_retune_speed=72-96%, tune_humanize=8-22%, tune_flex_tune=4-16%, tune_vibrato=12-35%, tune_amount=100%.\n";
+        p << "   - Space has independent ducking: \"space_duck\" controls Reverb Ducking while \"delay_duck\" controls Delay Ducking (usually higher, 50-78%, so throws bloom cleanly in phrase gaps).\n";
         p << "4. KEY ARTIST / ERA SIGNATURES:\n";
+        p << "   - The Neighbourhood (Sweater Weather / Daddy Issues / Softcore): moody 80s dark indie alt-rock, Contour/Classic EQ, ~14.5k soft top, Analog Warmth/Chorus width, moody Dark Hall + dotted 1/8 delay, 32-44% natural Tune.\n";
+        p << "   - Michael Jackson (Off The Wall / Thriller / Bad / Billie Jean): iconic punchy bright midrange intelligibility (2.4k + 5.5k sparkle), fast FET/Punch bite, tight Ambiance/Short Plate or Bright Hall reverb, 16-24% natural pitch polish.\n";
         p << "   - JVKE (Golden Hour / Falling In Love): bright piano-pop Clarity sheen, 34% Air, Sparkle/Bright Hall reverb, optional subtle +1 Oct shimmer, Silk/Punch comp, 36-48% tune.\n";
         p << "   - Bryant Barnes (Rather Pretend / Nocturnal): velvety intimate chest R&B, Classic/Contour warm EQ ~15.5k rolloff, Silk comp + 28% Tape, Dark Hall/Chamber + subtle Chorus.\n";
-        p << "   - Era nuance: Weeknd 2011 (dark hazy long reverb + delay), 2016 (crisp Uptown), 2020 (80s chorus neon); Drake 2011 (submerged 8.8k LPF), 2015 (dry punch), 2023 (gloss); Travis 2015 (gritty tube), 2018 (vast psyche space); Billie 2019 (subby dry whisper), 2024 (cinematic chamber).\n";
+        p << "   - Era nuance: MJ 1979/1982/1987/1991, Weeknd 2011/2015/2016/2020/2022/2025, Drake 2011/2015/2023, Travis 2015/2018/2023, Billie 2019/2021/2024, XXXTENTACION 2016/2017/2018.\n";
         p << "   - Single-ear / Panning: 'ouvido esquerdo'/'left ear'/'oído izquierdo' -> global_pan=-100; 'ouvido direito'/'right ear' -> global_pan=+100.\n";
         p << "5. Key/Scale rules: if user names a key/scale (e.g. 'em F# menor', 'harmonic minor', 'blues'), set tune_key/tune_scale. Else if Vocal Profile has keyConfidence > 0.35, match detected key.\n";
         p << "6. Never set master_bypass=true unless requested. Keep reply brief (1-2 friendly sentences in the user's language) with a concise preset_name.\n\n";

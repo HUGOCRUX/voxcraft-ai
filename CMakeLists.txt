@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(VoxCraftAI VERSION 4.0.0 LANGUAGES C CXX)
+project(VoxCraftAI VERSION 5.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -35,6 +35,16 @@ set(VOXCRAFT_PLUGIN_FORMATS VST3 Standalone)
 if(APPLE)
     list(APPEND VOXCRAFT_PLUGIN_FORMATS AU)
 endif()
+
+juce_add_binary_data(VoxCraftAssets
+    SOURCES
+        Assets/Mascot/voxbot_idle_front.png
+        Assets/Mascot/voxbot_look_left.png
+        Assets/Mascot/voxbot_cast_magic.png
+        Assets/Mascot/voxbot_singing_happy.png
+        Assets/Mascot/voxbot_scanning.png
+        Assets/Mascot/voxbot_sleep.png
+)
 
 juce_add_plugin(VoxCraftAI
     COMPANY_NAME "VoxCraft Audio"
@@ -121,6 +131,7 @@ target_compile_definitions(VoxCraftAI PUBLIC ${VOXCRAFT_COMPILE_DEFS})
 
 target_link_libraries(VoxCraftAI
     PRIVATE
+        VoxCraftAssets
         signalsmith-stretch
         juce::juce_audio_utils
         juce::juce_dsp
@@ -151,6 +162,7 @@ endif()
 
 target_link_libraries(VoxCraftTests
     PRIVATE
+        VoxCraftAssets
         signalsmith-stretch
         juce::juce_audio_utils
         juce::juce_dsp

@@ -79,8 +79,11 @@ public:
     void setTemporaryAIPresetName(const juce::String& name);
     bool isTemporaryAIPreset() const;
 
-    // Voice DNA & Post-Recording Auto-Gain actions
+    // Voice DNA, Dedicated 5s Auto-Key Scan & Post-Recording Auto-Gain actions
     bool applyDetectedKeyToTune();
+    void startAutoKeyScan(float durationSec = 5.0f);
+    void cancelAutoKeyScan();
+    bool applyAutoKeyResultToTune();
     void startAutoGainCalibration();
     void cancelAutoGainCalibration();
     voxcraft::dsp::AutoGainReport finalizeAutoGainCalibration();
@@ -88,6 +91,7 @@ public:
 
     double getLastHostBpm() const noexcept { return lastHostBpm.load(std::memory_order_relaxed); }
     float getCurrentLatencyMs() const noexcept;
+    void syncLatencyImmediate() noexcept;
 
 private:
     void timerCallback() override;
@@ -106,6 +110,7 @@ private:
     voxcraft::presets::PresetManager presetManager;
 
     std::atomic<double> lastHostBpm { 120.0 };
+    std::atomic<double> preparedSampleRate { 48000.0 };
     std::atomic<int> lastLatencySamples { -1 };
     std::atomic<int> pendingLatencySamples { -1 };
 

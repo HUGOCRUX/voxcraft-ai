@@ -1,146 +1,119 @@
 #pragma once
 
 #include "VoxCraftLookAndFeel.h"
+#include "BuddyPanelComponent.h"
 #include "SpectrumEqComponent.h"
 #include "PianoScaleComponent.h"
 #include "VoiceAnalyzerView.h"
-#include "BuddyPanelComponent.h"
-#include "../Parameters.h"
+#include "SettingsOverlay.h"
 #include "../PluginProcessor.h"
+#include "../Parameters.h"
 #include "../Settings/Localization.h"
-#include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <array>
 #include <cmath>
-#include <memory>
+#include <functional>
 
 namespace voxcraft::ui
 {
 
-// Bottom inside-monitor glowing 3D tactile module selector pill (with LED bypass dot for 6 DSP modules)
+// Bottom Monitor Mode Pill with integrated Module Power LED (clickable LED dot for Tabs 1..6)
 class MonitorTabPill : public juce::Component
 {
 public:
-    MonitorTabPill(juce::AudioProcessorValueTreeState* apvts,
-                   const char* onParamId,
-                   const juce::String& nameText,
-                   juce::Colour accent,
-                   std::function<void()> onSelect)
-        : title(nameText),
-          accentCol(accent),
-          hasPowerLed(apvts != nullptr && onParamId != nullptr),
-          selectCb(std::move(onSelect))
+    MonitorTabPill(juce::String label,
+                   juce::Colour col,
+                   bool hasPowerDot,
+                   std::function<void()> onSelect,
+                   std::function<void()> onTogglePower = {})
+        : title(std::move(label)),
+          accent(col),
+          showPower(hasPowerDot),
+          selectCb(std::move(onSelect)),
+          powerCb(std::move(onTogglePower))
     {
-        if (hasPowerLed)
-        {
-            powerBtn.setClickingTogglesState(true);
-            powerBtn.setButtonText("");
-            addAndMakeVisible(powerBtn);
-            powerAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(*apvts, onParamId, powerBtn);
-        }
         setMouseCursor(juce::MouseCursor::PointingHandCursor);
     }
 
-    void setSelected(bool sel)
-    {
-        if (selected != sel)
-        {
-            selected = sel;
-            repaint();
-        }
-    }
-
-    void setLabelText(const juce::String& t)
-    {
-        title = t;
-        repaint();
-    }
-
-    void setAccentColour(juce::Colour c) { accentCol = c; repaint(); }
+    void setAccentColour(juce::Colour c) { accent = c; repaint(); }
+    void setTitleText(const juce::String& t) { title = t; repaint(); }
+    void setActiveTab(bool active) { isSelected = active; repaint(); }
+    void setModuleEnabled(bool enabled) { isPowered = enabled; repaint(); }
 
     void mouseEnter(const juce::MouseEvent&) override { hovered = true; repaint(); }
-    void mouseExit(const juce::MouseEvent&) override  { hovered = false; repaint(); }
-    void mouseDown(const juce::MouseEvent&) override
+    void mouseExit(const juce::MouseEvent&) override { hovered = false; repaint(); }
+
+    void mouseDown(const juce::MouseEvent& e) override
     {
-        if (selectCb)
+        if (showPower && ledHitArea.contains(e.position))
+        {
+            if (powerCb) powerCb();
+        }
+        else if (selectCb)
+        {
             selectCb();
+        }
     }
 
     void paint(juce::Graphics& g) override
     {
         const auto th = currentTheme();
-        auto b = getLocalBounds().toFloat().reduced(1.5f, 2.0f);
-        const bool isOn = (! hasPowerLed) || powerBtn.getToggleState();
-        const float r = b.getHeight() * 0.48f;
+        auto r = getLocalBounds().toFloat().reduced(1.2f);
+        const bool lit = (! showPower) || isPowered;
 
-        // Cast shadow & 3D tactile dome body
-        g.setColour(juce::Colours::black.withAlpha(selected ? 0.35f : 0.22f));
-        g.fillRoundedRectangle(b.translated(0.0f, 1.5f), r);
+        g.setColour(juce::Colours::black.withAlpha(0.28f));
+        g.fillRoundedRectangle(r.translated(0.0f, 1.5f), 8.5f);
 
-        const auto topC = selected
-            ? th.bgElevated.interpolatedWith(accentCol, 0.30f).brighter(0.12f)
-            : (hovered ? th.bgCard.brighter(0.12f) : th.bgInput.brighter(0.06f));
-        const auto botC = selected
-            ? th.bgCard.interpolatedWith(accentCol, 0.14f).darker(0.18f)
-            : th.bgDeep.brighter(0.02f);
-
-        juce::ColourGradient grad(topC, b.getX(), b.getY(), botC, b.getX(), b.getBottom(), false);
+        juce::ColourGradient grad(
+            (isSelected ? th.bgElevated.interpolatedWith(accent, 0.22f)
+                        : (hovered ? th.bgElevated : th.bgInput)),
+            r.getX(), r.getY(),
+            th.bgDeep, r.getX(), r.getBottom(), false);
         g.setGradientFill(grad);
-        g.fillRoundedRectangle(b, r);
+        g.fillRoundedRectangle(r, 8.5f);
 
-        g.setColour(selected ? accentCol : (isOn ? th.borderLight.withAlpha(hovered ? 0.95f : 0.78f) : th.border.withAlpha(0.55f)));
-        g.drawRoundedRectangle(b, r, selected ? 1.55f : 1.0f);
+        g.setColour(isSelected ? accent.brighter(0.2f)
+                               : (hovered ? th.borderLight : th.border.withAlpha(0.8f)));
+        g.drawRoundedRectangle(r, 8.5f, isSelected ? 1.65f : 1.0f);
 
-        // Top gloss rim
-        g.setColour(juce::Colours::white.withAlpha(selected ? 0.22f : 0.08f));
-        g.drawHorizontalLine(static_cast<int>(b.getY()) + 1, b.getX() + 7.0f, b.getRight() - 7.0f);
-
-        if (hasPowerLed)
+        auto textR = r.reduced(6.0f, 2.0f);
+        if (showPower)
         {
-            auto pB = powerBtn.getBounds().toFloat();
-            if (isOn)
+            ledHitArea = r.withWidth(20.0f);
+            const float cx = r.getX() + 10.5f;
+            const float cy = r.getCentreY();
+            if (isPowered)
             {
-                g.setColour(accentCol.withAlpha(0.42f));
-                g.fillEllipse(pB.getCentreX() - 6.0f, pB.getCentreY() - 6.0f, 12.0f, 12.0f);
+                g.setColour(accent.withAlpha(0.40f));
+                g.fillEllipse(cx - 6.0f, cy - 6.0f, 12.0f, 12.0f);
+                g.setColour(accent.brighter(0.25f));
+                g.fillEllipse(cx - 3.3f, cy - 3.3f, 6.6f, 6.6f);
             }
-            g.setColour(isOn ? accentCol.brighter(0.15f) : th.textDim.withAlpha(0.45f));
-            g.fillEllipse(pB.getCentreX() - 3.3f, pB.getCentreY() - 3.3f, 6.6f, 6.6f);
+            else
+            {
+                g.setColour(th.textDim.withAlpha(0.4f));
+                g.drawEllipse(cx - 3.3f, cy - 3.3f, 6.6f, 6.6f, 1.2f);
+            }
+            textR.removeFromLeft(11.0f);
+        }
 
-            g.setColour(isOn ? (selected ? juce::Colours::white : th.textMain) : th.textDim);
-            g.setFont(makeFont(9.5f, true));
-            g.drawText(title, static_cast<int>(b.getX()) + 16, static_cast<int>(b.getY()),
-                       static_cast<int>(b.getWidth()) - 18, static_cast<int>(b.getHeight()),
-                       juce::Justification::centredLeft, true);
-        }
-        else
-        {
-            g.setColour(selected ? juce::Colours::white : accentCol.brighter(0.18f));
-            g.setFont(makeFont(9.5f, true));
-            g.drawText(title, b, juce::Justification::centred, true);
-        }
-    }
-
-    void resized() override
-    {
-        if (hasPowerLed)
-        {
-            powerBtn.setBounds(2, 2, 16, getHeight() - 4);
-            powerBtn.setAlpha(0.0f);
-        }
+        g.setColour(isSelected ? th.textMain : (lit ? th.textMuted : th.textDim));
+        g.setFont(makeFont(9.4f, isSelected));
+        g.drawFittedText(title, textR.toNearestInt(), juce::Justification::centred, 1);
     }
 
 private:
     juce::String title;
-    juce::Colour accentCol;
-    bool hasPowerLed = false;
-    bool selected = false;
+    juce::Colour accent;
+    bool showPower = false;
+    bool isSelected = false;
+    bool isPowered = true;
     bool hovered = false;
-    std::function<void()> selectCb;
-    juce::TextButton powerBtn;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> powerAtt;
+    juce::Rectangle<float> ledHitArea;
+    std::function<void()> selectCb, powerCb;
 };
 
-// -------------------- 1. PRO TUNE DECK (CRT GIANT NOTE + NEEDLE + PIANO + PITCH TRACE + 7 KNOBS + BEND) --------------------
+// -------------------- 1. TUNE DECK (VOCALINGS-2 CLEAN CRT + DEDICATED 5s AUTO-KEY + COLLAPSIBLE PRO DRAWER) --------------------
 class TuneDeck : public juce::Component
 {
 public:
@@ -148,80 +121,117 @@ public:
         : processor(proc),
           vocalChain(proc.getVocalChain()),
           pianoScale(proc.getAPVTS()),
-          retuneKnob(proc.getAPVTS(),      voxcraft::params::ids::tuneRetuneSpeed, "RETUNE",    currentTheme().accentTune, "%"),
-          humanKnob(proc.getAPVTS(),       voxcraft::params::ids::tuneHumanize,    "HUMANIZE",  currentTheme().accentTune, "%"),
-          flexKnob(proc.getAPVTS(),        voxcraft::params::ids::tuneFlexTune,    "FLEX-TUNE", currentTheme().accentTune, "%"),
-          vibKnob(proc.getAPVTS(),         voxcraft::params::ids::tuneVibrato,     "VIBRATO",   currentTheme().accentTune, "%"),
-          mixKnob(proc.getAPVTS(),         voxcraft::params::ids::tuneAmount,      "TUNE MIX",  currentTheme().accentAI,   "%"),
-          formantKnob(proc.getAPVTS(),     voxcraft::params::ids::tuneFormant,     "FORMANT",   currentTheme().accentTone, " st", true),
-          detuneKnob(proc.getAPVTS(),      voxcraft::params::ids::tuneDetune,      "DETUNE",    currentTheme().accentTune, " ct", true),
-          bendFormantKnob(proc.getAPVTS(), voxcraft::params::ids::tuneBendFormant, "BEND FORM", currentTheme().accentSpace, " st", true),
-          bendMixKnob(proc.getAPVTS(),     voxcraft::params::ids::tuneBendMix,     "BEND MIX",  currentTheme().accentSpace, "%")
+          humanKnob(proc.getAPVTS(),  voxcraft::params::ids::tuneHumanize, "HUMANIZE", currentTheme().accentTune, "%"),
+          flexKnob(proc.getAPVTS(),   voxcraft::params::ids::tuneFlexTune, "FLEX-TUNE",currentTheme().accentTune, "%"),
+          vibKnob(proc.getAPVTS(),    voxcraft::params::ids::tuneVibrato,  "VIBRATO",  currentTheme().accentTune, "%"),
+          amountKnob(proc.getAPVTS(), voxcraft::params::ids::tuneAmount,   "SERIES AMT",currentTheme().accentAI,  "%")
     {
-        auto& apvts = processor.getAPVTS();
-        addCombo(apvts, voxcraft::params::ids::tuneMode,       modeBox,  modeAtt,  modeLbl);
-        addCombo(apvts, voxcraft::params::ids::tuneKey,        keyBox,   keyAtt,   keyLbl);
-        addCombo(apvts, voxcraft::params::ids::tuneScale,      scaleBox, scaleAtt, scaleLbl);
-        addCombo(apvts, voxcraft::params::ids::tuneVoiceType,  voiceBox, voiceAtt, voiceLbl);
-        addCombo(apvts, voxcraft::params::ids::tuneBendOctave, bendBox,  bendAtt,  bendLbl);
+        auto& apvts = proc.getAPVTS();
 
-        autoKeyBtn.onClick = [this] { processor.applyDetectedKeyToTune(); };
+        addCombo(apvts, voxcraft::params::ids::tuneKey,       keyBox,   keyAtt,   keyLbl);
+        addCombo(apvts, voxcraft::params::ids::tuneScale,     scaleBox, scaleAtt, scaleLbl);
+        addCombo(apvts, voxcraft::params::ids::tuneVoiceType, voiceBox, voiceAtt, voiceLbl);
+
+        autoKeyBtn.onClick = [this]
+        {
+            const auto st = processor.getVocalAnalyzer().getAutoKeyResult().state;
+            if (st == voxcraft::ai::AutoKeyState::Scanning)
+            {
+                processor.cancelAutoKeyScan();
+            }
+            else
+            {
+                processor.startAutoKeyScan(5.0f);
+            }
+            if (onInteract) onInteract(autoKeyBtn);
+            refreshAutoKeyUi();
+        };
         addAndMakeVisible(autoKeyBtn);
 
-        addAndMakeVisible(pianoScale);
-        addAndMakeVisible(retuneKnob);
-        addAndMakeVisible(humanKnob);
-        addAndMakeVisible(flexKnob);
-        addAndMakeVisible(vibKnob);
-        addAndMakeVisible(mixKnob);
-        addAndMakeVisible(formantKnob);
-        addAndMakeVisible(detuneKnob);
-        addAndMakeVisible(bendFormantKnob);
-        addAndMakeVisible(bendMixKnob);
+        proToggleBtn.setClickingTogglesState(true);
+        proToggleBtn.setToggleState(false, juce::dontSendNotification);
+        proToggleBtn.onClick = [this]
+        {
+            showPro = proToggleBtn.getToggleState();
+            updateProVisibility();
+            resized();
+            repaint();
+        };
+        addAndMakeVisible(proToggleBtn);
 
+        addChildComponent(pianoScale);
+        addChildComponent(humanKnob);
+        addChildComponent(flexKnob);
+        addChildComponent(vibKnob);
+        addChildComponent(amountKnob);
+
+        auto hook = [this](juce::Component& c)
+        {
+            if (onInteract) onInteract(c);
+        };
+        humanKnob.setOnInteract(hook);
+        flexKnob.setOnInteract(hook);
+        vibKnob.setOnInteract(hook);
+        amountKnob.setOnInteract(hook);
+        voiceBox.onChange = [this] { if (onInteract) onInteract(voiceBox); };
+        keyBox.onChange   = [this] { if (onInteract) onInteract(keyBox); };
+        scaleBox.onChange = [this] { if (onInteract) onInteract(scaleBox); };
+
+        updateProVisibility();
         refreshLocalizedStrings();
         syncThemeColours();
     }
 
+    void setOnInteract(std::function<void(juce::Component&)> cb) { onInteract = std::move(cb); }
+
+    void flashAutoKeyApplied()
+    {
+        autoKeyAppliedFlash = 2.0f;
+        refreshAutoKeyUi();
+        repaint();
+    }
+
     void refreshLocalizedStrings()
     {
-        modeLbl.setText(voxcraft::i18n::tr(voxcraft::i18n::StrId::tuneMotor), juce::dontSendNotification);
         keyLbl.setText(voxcraft::i18n::tr(voxcraft::i18n::StrId::tuneKey), juce::dontSendNotification);
         scaleLbl.setText(voxcraft::i18n::tr(voxcraft::i18n::StrId::tuneScale), juce::dontSendNotification);
         voiceLbl.setText(voxcraft::i18n::tr(voxcraft::i18n::StrId::tuneVoice), juce::dontSendNotification);
-        bendLbl.setText(voxcraft::i18n::tr(voxcraft::i18n::StrId::tuneBendOct), juce::dontSendNotification);
-        autoKeyBtn.setButtonText(voxcraft::i18n::tr(voxcraft::i18n::StrId::tuneAutoKey));
-        autoKeyBtn.setTooltip(voxcraft::i18n::tr(voxcraft::i18n::StrId::dnaApplyKeyBtn));
-        pianoScale.setTooltip(voxcraft::i18n::tr(voxcraft::i18n::StrId::tuneNotesOff));
+        proToggleBtn.setButtonText(voxcraft::i18n::tr(voxcraft::i18n::StrId::tuneProToggle));
+        refreshAutoKeyUi();
         repaint();
     }
 
     void syncThemeColours()
     {
         const auto th = currentTheme();
-        for (auto* l : { &modeLbl, &keyLbl, &scaleLbl, &voiceLbl, &bendLbl })
+        for (auto* l : { &keyLbl, &scaleLbl, &voiceLbl })
             l->setColour(juce::Label::textColourId, th.textMuted);
 
-        autoKeyBtn.setColour(juce::TextButton::buttonColourId, th.accentAI.withAlpha(0.28f));
-        autoKeyBtn.setColour(juce::TextButton::textColourOffId, th.accentAI.brighter(0.35f));
+        proToggleBtn.setColour(juce::TextButton::buttonColourId, th.bgElevated);
+        proToggleBtn.setColour(juce::TextButton::buttonOnColourId, th.accentTune.withAlpha(0.35f));
+        proToggleBtn.setColour(juce::TextButton::textColourOffId, th.textMuted);
+        proToggleBtn.setColour(juce::TextButton::textColourOnId, th.textMain);
 
-        for (auto* k : { &retuneKnob, &humanKnob, &flexKnob, &vibKnob, &detuneKnob })
+        for (auto* k : { &humanKnob, &flexKnob, &vibKnob })
         {
             k->setAccentColour(th.accentTune);
             k->syncLabelTheme();
         }
-        mixKnob.setAccentColour(th.accentAI); mixKnob.syncLabelTheme();
-        formantKnob.setAccentColour(th.accentTone); formantKnob.syncLabelTheme();
-        bendFormantKnob.setAccentColour(th.accentSpace); bendFormantKnob.syncLabelTheme();
-        bendMixKnob.setAccentColour(th.accentSpace); bendMixKnob.syncLabelTheme();
+        amountKnob.setAccentColour(th.accentAI);
+        amountKnob.syncLabelTheme();
+        refreshAutoKeyUi();
     }
 
     void updateLiveVisuals()
     {
-        const auto& tune = vocalChain.getTuneModule();
-        pianoScale.updateLiveNotes(tune.getDetectedMidi(), tune.getTargetMidi(), tune.isVoiced());
-        const float targetC = tune.isVoiced() ? tune.getCorrectionCents() : 0.0f;
-        smoothedCents += (targetC - smoothedCents) * 0.35f;
+        if (autoKeyAppliedFlash > 0.0f)
+            autoKeyAppliedFlash = std::max(0.0f, autoKeyAppliedFlash - (1.0f / 20.0f));
+
+        const auto& tm = vocalChain.getTuneModule();
+        pianoScale.updateLiveNotes(tm.getDetectedMidi(), tm.getTargetMidi(), tm.isVoiced());
+        const float rawCents = tm.getCorrectionCents();
+        smoothedCents += (rawCents - smoothedCents) * 0.30f;
+        refreshAutoKeyUi();
         repaint();
     }
 
@@ -231,81 +241,78 @@ public:
         auto b = getLocalBounds().toFloat().reduced(8.0f, 4.0f);
         drawGlassCard(g, b, 12.0f, th.accentTune, false);
 
-        if (! pitchGraphBounds.isEmpty())
+        const auto& tm = vocalChain.getTuneModule();
+        const bool voiced = tm.isVoiced();
+        const juce::String noteStr = voiced ? midiToName(tm.getTargetMidi()) : "--";
+        const auto ak = processor.getVocalAnalyzer().getAutoKeyResult();
+
+        // Main Glowing CRT Pitch Telemetry Stage
+        if (! crtHeroBounds.isEmpty())
         {
-            auto monitor = pitchGraphBounds.toFloat();
+            auto crt = crtHeroBounds.toFloat();
             g.setColour(th.bgDeep);
-            g.fillRoundedRectangle(monitor, 10.0f);
+            g.fillRoundedRectangle(crt, 11.0f);
             g.setColour(th.borderLight.withAlpha(0.70f));
-            g.drawRoundedRectangle(monitor.reduced(0.5f), 10.0f, 1.1f);
+            g.drawRoundedRectangle(crt.reduced(0.5f), 11.0f, 1.15f);
 
-            const auto& tune = vocalChain.getTuneModule();
-            const bool voiced   = tune.isVoiced();
-            const float detMidi = tune.getDetectedMidi();
-            const float tgtMidi = tune.getTargetMidi();
+            // Subtle phosphor scanlines
+            g.setColour(juce::Colours::black.withAlpha(0.11f));
+            for (int sy = static_cast<int>(crt.getY()) + 3; sy < static_cast<int>(crt.getBottom()) - 2; sy += 4)
+                g.drawHorizontalLine(sy, crt.getX() + 4.0f, crt.getRight() - 4.0f);
 
-            // Left CRT Hero Readout (Giant Glowing Note + -50..+50 Cents Meter)
-            auto leftHud = monitor.reduced(6.0f, 5.0f).removeFromLeft(110.0f);
-            g.setColour(th.bgInput.withAlpha(0.85f));
-            g.fillRoundedRectangle(leftHud, 8.0f);
-            g.setColour(th.border.withAlpha(0.8f));
-            g.drawRoundedRectangle(leftHud, 8.0f, 1.0f);
+            // Left Note & Cents Deviation Pod inside CRT
+            auto notePod = crt.reduced(10.0f, 8.0f);
+            auto leftMeter = notePod.removeFromLeft(std::min(190.0f, notePod.getWidth() * 0.36f));
 
-            const juce::String bigNote = voiced ? midiToName(tgtMidi) : "--";
-            auto noteBox = leftHud.removeFromTop(leftHud.getHeight() * 0.56f);
-            if (voiced)
-            {
-                g.setColour(th.accentTune.withAlpha(0.24f));
-                g.setFont(makeFont(27.0f, true));
-                g.drawText(bigNote, noteBox.translated(0.0f, 1.0f), juce::Justification::centred, false);
-            }
-            g.setColour(voiced ? th.accentTune.brighter(0.32f) : th.textDim);
-            g.setFont(makeFont(25.0f, true));
-            g.drawText(bigNote, noteBox, juce::Justification::centred, false);
+            const bool locked = voiced && std::abs(smoothedCents) < 10.0f;
+            const juce::Colour noteCol = voiced ? (locked ? th.accentClean.brighter(0.25f) : th.accentTune.brighter(0.2f))
+                                                : th.textDim;
+            g.setColour(noteCol);
+            g.setFont(makeFont(leftMeter.getHeight() >= 110.0f ? 42.0f : 30.0f, true));
+            g.drawText(noteStr, leftMeter.removeFromTop(leftMeter.getHeight() * 0.56f).toNearestInt(),
+                       juce::Justification::centred, false);
 
-            // Cents offset text + glowing needle lock bar (-50 .. 0 .. +50)
-            const juce::String centTxt = voiced
-                ? (midiToName(detMidi) + " (" + juce::String(smoothedCents >= 0 ? "+" : "") + juce::String(smoothedCents, 0) + "ct)")
-                : voxcraft::u8("READY");
-            g.setColour(voiced ? th.textMain : th.textDim);
-            g.setFont(makeFont(8.8f, true));
-            g.drawText(centTxt, leftHud.removeFromTop(12.0f), juce::Justification::centred, true);
-
-            auto centsTrack = leftHud.reduced(8.0f, 3.0f).withHeight(7.0f);
-            g.setColour(th.bgDeep);
-            g.fillRoundedRectangle(centsTrack, 3.5f);
-            const float midX = centsTrack.getCentreX();
+            // Cents meter gauge (-50c ... 0 ... +50c)
+            auto centsArea = leftMeter.removeFromTop(24.0f).reduced(6.0f, 0.0f);
+            auto barTrack = juce::Rectangle<float>(centsArea.getX(), centsArea.getY() + 6.0f, centsArea.getWidth(), 8.0f);
+            g.setColour(th.bgCard);
+            g.fillRoundedRectangle(barTrack, 4.0f);
+            const float centerX = barTrack.getCentreX();
             g.setColour(th.borderLight);
-            g.drawVerticalLine(static_cast<int>(midX), centsTrack.getY() - 1.5f, centsTrack.getBottom() + 1.5f);
+            g.fillRect(centerX - 1.0f, barTrack.getY() - 2.0f, 2.0f, barTrack.getHeight() + 4.0f);
 
             if (voiced)
             {
                 const float normC = std::clamp(smoothedCents / 50.0f, -1.0f, 1.0f);
-                const float nx = midX + normC * (centsTrack.getWidth() * 0.45f);
-                const bool inLock = std::abs(smoothedCents) < 8.0f;
-                const auto needleCol = inLock ? th.accentAI : th.amberWarn;
-                g.setColour(needleCol.withAlpha(0.45f));
-                g.fillEllipse(nx - 5.5f, centsTrack.getCentreY() - 5.5f, 11.0f, 11.0f);
-                g.setColour(needleCol);
-                g.fillEllipse(nx - 3.2f, centsTrack.getCentreY() - 3.2f, 6.4f, 6.4f);
+                const float dotX = centerX + normC * (barTrack.getWidth() * 0.46f);
+                g.setColour(noteCol.withAlpha(0.35f));
+                g.fillEllipse(dotX - 7.0f, barTrack.getCentreY() - 7.0f, 14.0f, 14.0f);
+                g.setColour(noteCol);
+                g.fillEllipse(dotX - 4.0f, barTrack.getCentreY() - 4.0f, 8.0f, 8.0f);
             }
 
-            // Right Scrolling Pitch Trace CRT
-            auto plot = monitor.reduced(6.0f, 5.0f);
-            plot.removeFromLeft(116.0f);
+            g.setColour(th.textMuted);
+            g.setFont(makeFont(9.5f, true));
+            const juce::String centsTxt = voiced
+                ? ((smoothedCents >= 0 ? "+" : "") + juce::String(static_cast<int>(std::round(smoothedCents))) + " cents")
+                : voxcraft::i18n::tr(voxcraft::i18n::StrId::autoKeyNoVoice);
+            g.drawText(centsTxt, leftMeter.toNearestInt(), juce::Justification::centredTop, true);
+
+            // Right Pitch Ribbon Trace Graph inside CRT
+            notePod.removeFromLeft(10.0f);
+            auto plot = notePod;
+            g.setColour(th.bgInput.withAlpha(0.55f));
+            g.fillRoundedRectangle(plot, 8.0f);
+            g.setColour(th.border.withAlpha(0.65f));
+            g.drawRoundedRectangle(plot, 8.0f, 0.9f);
 
             g.saveState();
-            g.reduceClipRegion(plot.toNearestInt());
+            g.reduceClipRegion(plot.reduced(2.0f).toNearestInt());
 
-            // Subtle CRT scanlines
-            g.setColour(juce::Colours::black.withAlpha(0.12f));
-            for (int sy = static_cast<int>(plot.getY()) + 2; sy < static_cast<int>(plot.getBottom()); sy += 4)
-                g.drawHorizontalLine(sy, plot.getX(), plot.getRight());
+            std::array<voxcraft::dsp::PitchTracePoint, 128> trace {};
+            tm.readPitchHistory(trace.data(), static_cast<int>(trace.size()));
 
-            std::array<voxcraft::dsp::PitchTracePoint, voxcraft::dsp::TuneModule::kTraceCapacity> trace {};
-            tune.readPitchHistory(trace.data(), static_cast<int>(trace.size()));
-
-            float centerMidi = 57.0f;
+            float centerMidi = 60.0f;
             int vCount = 0;
             double sumMidi = 0.0;
             for (const auto& pt : trace)
@@ -329,7 +336,7 @@ public:
 
             auto midiToPlotY = [&](float m) -> float
             {
-                const float norm = std::clamp(0.5f - (m - centerMidi) / 14.0f, 0.05f, 0.95f);
+                const float norm = std::clamp(0.5f - (m - centerMidi) / 14.0f, 0.06f, 0.94f);
                 return plot.getY() + norm * plot.getHeight();
             };
 
@@ -344,10 +351,8 @@ public:
                 {
                     const float yR = midiToPlotY(pt.detectedMidi);
                     const float yT = midiToPlotY(pt.targetMidi);
-                    if (! rawOpen) { rawPath.startNewSubPath(x, yR); rawOpen = true; }
-                    else           rawPath.lineTo(x, yR);
-                    if (! tgtOpen) { tgtPath.startNewSubPath(x, yT); tgtOpen = true; }
-                    else           tgtPath.lineTo(x, yT);
+                    if (! rawOpen) { rawPath.startNewSubPath(x, yR); rawOpen = true; } else rawPath.lineTo(x, yR);
+                    if (! tgtOpen) { tgtPath.startNewSubPath(x, yT); tgtOpen = true; } else tgtPath.lineTo(x, yT);
                 }
                 else
                 {
@@ -358,28 +363,53 @@ public:
 
             g.setColour(th.amberWarn.withAlpha(0.68f));
             g.strokePath(rawPath, juce::PathStrokeType(1.4f));
-            g.setColour(th.accentTune.withAlpha(0.32f));
+            g.setColour(th.accentTune.withAlpha(0.28f));
             g.strokePath(tgtPath, juce::PathStrokeType(4.5f));
-            g.setColour(th.accentTune.brighter(0.2f));
-            g.strokePath(tgtPath, juce::PathStrokeType(2.1f));
+            g.setColour(th.accentTune.brighter(0.25f));
+            g.strokePath(tgtPath, juce::PathStrokeType(2.2f));
 
-            // Top-right real latency pill
-            const int modeIdx = static_cast<int>(std::round(processor.getAPVTS().getRawParameterValue(voxcraft::params::ids::tuneMode)->load()));
-            const juce::String latTxt = (modeIdx == 0 ? "LIVE " : "STUDIO ")
-                + juce::String(processor.getCurrentLatencyMs(), 1) + " ms";
-            g.setColour(modeIdx == 0 ? th.amberWarn.withAlpha(0.88f) : th.accentAI.withAlpha(0.88f));
+            // Top-right bend & mode indicator badge
+            const int bendIdx = static_cast<int>(std::round(processor.getAPVTS().getRawParameterValue(voxcraft::params::ids::tuneBendOctave)->load()));
+            const juce::String bendBadge = (bendIdx == 0) ? "BEND: -1 OCT"
+                                         : ((bendIdx == 2) ? "BEND: +1 OCT" : "SERIES 100%");
+            g.setColour(bendIdx == 1 ? th.textMuted : th.accentAI.brighter(0.25f));
             g.setFont(makeFont(8.8f, true));
-            g.drawText(latTxt, plot.toNearestInt().removeFromTop(14).reduced(4, 0), juce::Justification::topRight);
+            g.drawText(bendBadge, plot.toNearestInt().reduced(6, 4), juce::Justification::topRight);
 
             g.restoreState();
         }
 
-        if (! bendBoxBounds.isEmpty())
+        // AUTO-KEY 5s Progress / Top-3 Candidates Strip
+        if (! autoKeyStripBounds.isEmpty() && (ak.state == voxcraft::ai::AutoKeyState::Scanning || autoKeyAppliedFlash > 0.0f))
         {
-            g.setColour(th.bgInput.withAlpha(0.78f));
-            g.fillRoundedRectangle(bendBoxBounds.toFloat(), 10.0f);
-            g.setColour(th.border);
-            g.drawRoundedRectangle(bendBoxBounds.toFloat(), 10.0f, 1.0f);
+            auto sr = autoKeyStripBounds.toFloat();
+            g.setColour(th.bgDeep);
+            g.fillRoundedRectangle(sr, 6.0f);
+            if (ak.state == voxcraft::ai::AutoKeyState::Scanning)
+            {
+                g.setColour(th.amberWarn.withAlpha(0.32f));
+                g.fillRoundedRectangle(sr.withWidth(sr.getWidth() * std::clamp(ak.progress01, 0.0f, 1.0f)), 6.0f);
+                g.setColour(th.amberWarn.brighter(0.25f));
+                g.setFont(makeFont(9.2f, true));
+                g.drawText(voxcraft::i18n::tr(voxcraft::i18n::StrId::autoKeyScanning)
+                               + "  " + juce::String(ak.elapsedSec, 1) + " / " + juce::String(ak.targetSec, 0) + " s",
+                           sr.toNearestInt(), juce::Justification::centred);
+            }
+            else if (ak.hasResult)
+            {
+                const auto& keyNames = voxcraft::params::keyChoices();
+                juce::String topTxt = voxcraft::i18n::tr(voxcraft::i18n::StrId::autoKeyDone) + ": ";
+                for (size_t i = 0; i < 3; ++i)
+                {
+                    if (ak.top3[i].confidence <= 0.0f) continue;
+                    if (i > 0) topTxt << "  |  ";
+                    topTxt << keyNames[static_cast<size_t>(std::clamp(ak.top3[i].key, 0, 11))]
+                           << (ak.top3[i].scale == 1 ? " Maj" : " Min");
+                }
+                g.setColour(th.accentClean.brighter(0.25f));
+                g.setFont(makeFont(9.2f, true));
+                g.drawText(topTxt, sr.toNearestInt(), juce::Justification::centred, true);
+            }
         }
     }
 
@@ -387,56 +417,100 @@ public:
     {
         auto area = getLocalBounds().reduced(16, 10);
 
+        // Top Bar: Key + Scale + AUTO-KEY (5s) + PRO Toggle
         auto topBar = area.removeFromTop(40);
-        const int btnW = 82;
-        autoKeyBtn.setBounds(topBar.removeFromRight(btnW).removeFromBottom(25));
+        proToggleBtn.setBounds(topBar.removeFromRight(58).removeFromBottom(26));
         topBar.removeFromRight(6);
+        autoKeyBtn.setBounds(topBar.removeFromRight(124).removeFromBottom(26));
+        topBar.removeFromRight(10);
 
-        const int cw = (topBar.getWidth() - 18) / 4;
+        const int cw = (topBar.getWidth() - 8) / 2;
         auto placeC = [](juce::Rectangle<int> r, juce::Label& l, juce::ComboBox& c)
         {
             l.setBounds(r.removeFromTop(14));
             c.setBounds(r.removeFromTop(24));
         };
-        placeC(topBar.removeFromLeft(cw), modeLbl, modeBox); topBar.removeFromLeft(6);
-        placeC(topBar.removeFromLeft(cw), keyLbl,  keyBox);  topBar.removeFromLeft(6);
-        placeC(topBar.removeFromLeft(cw), scaleLbl,scaleBox);topBar.removeFromLeft(6);
-        placeC(topBar, voiceLbl, voiceBox);
+        placeC(topBar.removeFromLeft(cw), keyLbl, keyBox);
+        topBar.removeFromLeft(8);
+        placeC(topBar, scaleLbl, scaleBox);
         area.removeFromTop(6);
 
-        const int row2H = std::clamp(static_cast<int>(area.getHeight() * 0.28f), 74, 96);
-        auto midRow = area.removeFromTop(row2H);
-        const int pianoW = static_cast<int>(midRow.getWidth() * 0.42f);
-        pianoScale.setBounds(midRow.removeFromLeft(pianoW));
-        midRow.removeFromLeft(8);
-        pitchGraphBounds = midRow;
-        area.removeFromTop(6);
+        // Optional Auto-Key 5s progress strip
+        const auto ak = processor.getVocalAnalyzer().getAutoKeyResult();
+        if (ak.state == voxcraft::ai::AutoKeyState::Scanning || autoKeyAppliedFlash > 0.0f)
+        {
+            autoKeyStripBounds = area.removeFromTop(20);
+            area.removeFromTop(4);
+        }
+        else
+        {
+            autoKeyStripBounds = {};
+        }
 
-        const int bendH = std::clamp(static_cast<int>(area.getHeight() * 0.36f), 64, 82);
-        bendBoxBounds = area.removeFromBottom(bendH);
-        area.removeFromBottom(6);
+        if (showPro)
+        {
+            const int heroH = std::clamp(static_cast<int>(area.getHeight() * 0.44f), 82, 128);
+            crtHeroBounds = area.removeFromTop(heroH);
+            area.removeFromTop(6);
 
-        auto bIn = bendBoxBounds.reduced(10, 4);
-        auto bCombo = bIn.removeFromLeft(130);
-        bendLbl.setBounds(bCombo.removeFromTop(14));
-        bendBox.setBounds(bCombo.removeFromTop(24).withY(bIn.getCentreY() - 6));
-        bIn.removeFromLeft(12);
-        const int bKw = std::min(125, (bIn.getWidth() - 10) / 2);
-        bendFormantKnob.setBounds(bIn.getX(), bIn.getY(), bKw, bIn.getHeight());
-        bendMixKnob.setBounds(bIn.getX() + bKw + 10, bIn.getY(), bKw, bIn.getHeight());
+            auto proRow = area;
+            const int pianoW = static_cast<int>(proRow.getWidth() * 0.34f);
+            pianoScale.setBounds(proRow.removeFromLeft(pianoW));
+            proRow.removeFromLeft(8);
 
-        const int kw = (area.getWidth() - 18) / 7;
-        const int kh = area.getHeight();
-        retuneKnob.setBounds(area.getX(), area.getY(), kw, kh);
-        humanKnob.setBounds(area.getX() + (kw + 3), area.getY(), kw, kh);
-        flexKnob.setBounds(area.getX() + 2 * (kw + 3), area.getY(), kw, kh);
-        vibKnob.setBounds(area.getX() + 3 * (kw + 3), area.getY(), kw, kh);
-        mixKnob.setBounds(area.getX() + 4 * (kw + 3), area.getY(), kw, kh);
-        formantKnob.setBounds(area.getX() + 5 * (kw + 3), area.getY(), kw, kh);
-        detuneKnob.setBounds(area.getX() + 6 * (kw + 3), area.getY(), kw, kh);
+            auto vCol = proRow.removeFromLeft(112);
+            voiceLbl.setBounds(vCol.removeFromTop(14));
+            voiceBox.setBounds(vCol.removeFromTop(24));
+            proRow.removeFromLeft(6);
+
+            const int kw = (proRow.getWidth() - 12) / 4;
+            humanKnob.setBounds(proRow.getX(), proRow.getY(), kw, proRow.getHeight());
+            flexKnob.setBounds(proRow.getX() + (kw + 4), proRow.getY(), kw, proRow.getHeight());
+            vibKnob.setBounds(proRow.getX() + 2 * (kw + 4), proRow.getY(), kw, proRow.getHeight());
+            amountKnob.setBounds(proRow.getX() + 3 * (kw + 4), proRow.getY(), kw, proRow.getHeight());
+        }
+        else
+        {
+            crtHeroBounds = area;
+        }
     }
 
 private:
+    void updateProVisibility()
+    {
+        pianoScale.setVisible(showPro);
+        voiceLbl.setVisible(showPro);
+        voiceBox.setVisible(showPro);
+        humanKnob.setVisible(showPro);
+        flexKnob.setVisible(showPro);
+        vibKnob.setVisible(showPro);
+        amountKnob.setVisible(showPro);
+    }
+
+    void refreshAutoKeyUi()
+    {
+        const auto th = currentTheme();
+        const auto ak = processor.getVocalAnalyzer().getAutoKeyResult();
+        if (ak.state == voxcraft::ai::AutoKeyState::Scanning)
+        {
+            autoKeyBtn.setButtonText(juce::String(std::max(1, static_cast<int>(std::ceil(ak.targetSec - ak.elapsedSec)))) + "s...");
+            autoKeyBtn.setColour(juce::TextButton::buttonColourId, th.amberWarn.withAlpha(0.38f));
+            autoKeyBtn.setColour(juce::TextButton::textColourOffId, th.amberWarn.brighter(0.3f));
+        }
+        else if (autoKeyAppliedFlash > 0.0f)
+        {
+            autoKeyBtn.setButtonText(voxcraft::i18n::tr(voxcraft::i18n::StrId::autoKeyDone));
+            autoKeyBtn.setColour(juce::TextButton::buttonColourId, th.accentClean.withAlpha(0.38f));
+            autoKeyBtn.setColour(juce::TextButton::textColourOffId, th.accentClean.brighter(0.3f));
+        }
+        else
+        {
+            autoKeyBtn.setButtonText(voxcraft::i18n::tr(voxcraft::i18n::StrId::autoKeyScanBtn));
+            autoKeyBtn.setColour(juce::TextButton::buttonColourId, th.accentAI.withAlpha(0.30f));
+            autoKeyBtn.setColour(juce::TextButton::textColourOffId, th.accentAI.brighter(0.35f));
+        }
+    }
+
     void addCombo(juce::AudioProcessorValueTreeState& apvts, const char* pid,
                   juce::ComboBox& box, std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>& att,
                   juce::Label& lbl)
@@ -470,16 +544,18 @@ private:
     const voxcraft::dsp::VocalChain& vocalChain;
     PianoScaleComponent pianoScale;
 
-    juce::Label modeLbl, keyLbl, scaleLbl, voiceLbl, bendLbl;
-    juce::ComboBox modeBox, keyBox, scaleBox, voiceBox, bendBox;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> modeAtt, keyAtt, scaleAtt, voiceAtt, bendAtt;
-    juce::TextButton autoKeyBtn;
+    juce::Label keyLbl, scaleLbl, voiceLbl;
+    juce::ComboBox keyBox, scaleBox, voiceBox;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> keyAtt, scaleAtt, voiceAtt;
+    juce::TextButton autoKeyBtn, proToggleBtn;
 
-    LabeledKnob retuneKnob, humanKnob, flexKnob, vibKnob, mixKnob, formantKnob, detuneKnob;
-    LabeledKnob bendFormantKnob, bendMixKnob;
+    LabeledKnob humanKnob, flexKnob, vibKnob, amountKnob;
+    std::function<void(juce::Component&)> onInteract;
 
-    juce::Rectangle<int> pitchGraphBounds, bendBoxBounds;
+    juce::Rectangle<int> crtHeroBounds, autoKeyStripBounds;
     float smoothedCents = 0.0f;
+    float autoKeyAppliedFlash = 0.0f;
+    bool showPro = false;
 };
 
 // -------------------- 2. CLEANUP DECK (LIVE SIBILANCE WAVEFORM + ESSES CAUGHT + GATE STRIP + FOCUS FADER) --------------------
@@ -500,6 +576,15 @@ public:
         addAndMakeVisible(gateAmt);
         addAndMakeVisible(gateRel);
         refreshLocalizedStrings();
+    }
+
+    void setOnInteract(std::function<void(juce::Component&)> cb)
+    {
+        focusFader.setOnInteract(cb);
+        deessAmt.setOnInteract(cb);
+        gateThresh.setOnInteract(cb);
+        gateAmt.setOnInteract(cb);
+        gateRel.setOnInteract(cb);
     }
 
     void refreshLocalizedStrings()
@@ -535,7 +620,6 @@ public:
 
         const auto& clean = vocalChain.getCleanupModule();
 
-        // 1. Top CRT Live Scrolling Waveform + Pink Sibilance Spikes + ESSES CAUGHT Counter
         if (! waveCrtBounds.isEmpty())
         {
             auto crt = waveCrtBounds.toFloat();
@@ -552,7 +636,6 @@ public:
             g.setColour(th.border.withAlpha(0.35f));
             g.drawHorizontalLine(static_cast<int>(midY), plot.getX(), plot.getRight());
 
-            // Subtle scanlines
             g.setColour(juce::Colours::black.withAlpha(0.11f));
             for (int sy = static_cast<int>(plot.getY()) + 2; sy < static_cast<int>(plot.getBottom()); sy += 4)
                 g.drawHorizontalLine(sy, plot.getX(), plot.getRight());
@@ -576,7 +659,6 @@ public:
                 }
             }
 
-            // Clickable top-right Neon-Pink ESSES CAUGHT pill
             const uint32_t totalEsses = clean.getEssesCaught();
             const uint32_t caught = (totalEsses >= essesBaseline) ? (totalEsses - essesBaseline) : totalEsses;
             const juce::String eTxt = voxcraft::i18n::tr(voxcraft::i18n::StrId::cleanEssesCaught) + ": " + juce::String(caught);
@@ -589,7 +671,6 @@ public:
             g.setFont(makeFont(9.3f, true));
             g.drawText(eTxt, essesPillBounds.toNearestInt(), juce::Justification::centred, true);
 
-            // Segmented GATE [■■■■■■] OPEN / CLOSED bar on top-left of CRT
             const bool gOpen = clean.isGateOpen();
             auto gateStrip = juce::Rectangle<float>(crt.getX() + 10.0f, crt.getY() + 7.0f, 194.0f, 20.0f);
             g.setColour(th.bgPanel.withAlpha(0.88f));
@@ -616,7 +697,6 @@ public:
                        static_cast<int>(ledX0 + 68.0f), static_cast<int>(gateStrip.getY()), 64, 20, juce::Justification::centredRight, true);
         }
 
-        // Bottom GR status bar
         if (! meterAreaBounds.isEmpty())
         {
             auto meterArea = meterAreaBounds.toFloat();
@@ -638,14 +718,13 @@ public:
     void resized() override
     {
         auto area = getLocalBounds().reduced(16, 10);
-        const int crtH = std::clamp(static_cast<int>(area.getHeight() * 0.40f), 96, 134);
+        const int crtH = std::clamp(static_cast<int>(area.getHeight() * 0.40f), 94, 134);
         waveCrtBounds = area.removeFromTop(crtH);
         area.removeFromTop(6);
 
         meterAreaBounds = area.removeFromBottom(48);
         area.removeFromBottom(6);
 
-        // Middle Focus Tactile Fader strip + 4 rotary knobs side-by-side
         auto faderRow = area.removeFromTop(34);
         focusFader.setBounds(faderRow);
         area.removeFromTop(4);
@@ -734,6 +813,20 @@ public:
         syncThemeColours();
     }
 
+    void setOnInteract(std::function<void(juce::Component&)> cb)
+    {
+        spectrum.setOnInteract(cb);
+        lowCutFader.setOnInteract(cb);
+        highCutFader.setOnInteract(cb);
+        lowGain.setOnInteract(cb);
+        midFreq.setOnInteract(cb);
+        midGain.setOnInteract(cb);
+        midQ.setOnInteract(cb);
+        highGain.setOnInteract(cb);
+        airKnob.setOnInteract(cb);
+        charBox.onChange = [this, cb] { if (cb) cb(charBox); };
+    }
+
     void refreshLocalizedStrings()
     {
         lowCutFader.setLabels(voxcraft::i18n::tr(voxcraft::i18n::StrId::toneLowCut));
@@ -770,7 +863,6 @@ public:
         spectrum.setBounds(area.removeFromTop(specH));
         area.removeFromTop(6);
 
-        // Middle tactile filter fader bar + EQ Mode selector
         auto midFaderRow = area.removeFromTop(38);
         auto charCol = midFaderRow.removeFromRight(120);
         charLbl.setBounds(charCol.removeFromTop(14));
@@ -834,6 +926,15 @@ public:
         syncThemeColours();
     }
 
+    void setOnInteract(std::function<void(juce::Component&)> cb)
+    {
+        compKnob.setOnInteract(cb);
+        glueKnob.setOnInteract(cb);
+        tapeKnob.setOnInteract(cb);
+        exciterKnob.setOnInteract(cb);
+        charBox.onChange = [this, cb] { if (cb) cb(charBox); };
+    }
+
     void refreshLocalizedStrings()
     {
         charLbl.setText(voxcraft::i18n::tr(voxcraft::i18n::StrId::dynCompModeLbl), juce::dontSendNotification);
@@ -855,7 +956,7 @@ public:
         const float targetGr = std::clamp(
             vocalChain.getDynamicsModule().getCompGrDb() + vocalChain.getDynamicsModule().getGlueGrDb() * 0.65f,
             0.0f, 20.0f);
-        const float coeff = (targetGr > needleGr) ? 0.45f : 0.14f; // fast VU attack, warm smooth needle release
+        const float coeff = (targetGr > needleGr) ? 0.45f : 0.14f;
         needleGr += (targetGr - needleGr) * coeff;
         repaint();
     }
@@ -866,7 +967,6 @@ public:
         auto b = getLocalBounds().toFloat().reduced(8.0f, 4.0f);
         drawGlassCard(g, b, 12.0f, th.accentDyn, false);
 
-        // 1. Top Curved Analog-CRT VU Gain Reduction Needle Arc Meter
         if (! vuMeterBounds.isEmpty())
         {
             auto crt = vuMeterBounds.toFloat();
@@ -878,28 +978,25 @@ public:
             const float pivotX = crt.getCentreX();
             const float pivotY = crt.getBottom() + crt.getHeight() * 0.24f;
             const float arcR   = crt.getHeight() * 1.02f;
-            constexpr float minDeg = -46.0f * (3.14159265f / 180.0f); // -20 dB left
-            constexpr float maxDeg = +46.0f * (3.14159265f / 180.0f); //   0 dB right
+            constexpr float minDeg = -46.0f * (3.14159265f / 180.0f);
+            constexpr float maxDeg = +46.0f * (3.14159265f / 180.0f);
 
-            // Scale background arc
             juce::Path scaleArc;
             scaleArc.addCentredArc(pivotX, pivotY, arcR, arcR, 0.0f, minDeg, maxDeg, true);
             g.setColour(th.borderLight.withAlpha(0.42f));
             g.strokePath(scaleArc, juce::PathStrokeType(3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
-            // Hot amber-coral GR zone on left half (-20..-6 dB)
             juce::Path hotArc;
             hotArc.addCentredArc(pivotX, pivotY, arcR, arcR, 0.0f, minDeg, minDeg + (maxDeg - minDeg) * 0.45f, true);
             g.setColour(th.accentDyn.withAlpha(0.62f));
             g.strokePath(hotArc, juce::PathStrokeType(4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
-            // Calibrated dB tick marks (-20, -10, -5, -2, 0)
             struct VuTick { float db; const char* lbl; };
             static constexpr std::array<VuTick, 5> ticks {{ { 20.0f, "-20" }, { 12.0f, "-12" }, { 6.0f, "-6" }, { 2.0f, "-2" }, { 0.0f, "0 dB" } }};
             g.setFont(makeFont(8.5f, true));
             for (const auto& t : ticks)
             {
-                const float norm = 1.0f - (t.db / 20.0f); // 0 dB on right, -20 dB on left
+                const float norm = 1.0f - (t.db / 20.0f);
                 const float a = minDeg + norm * (maxDeg - minDeg);
                 const float sA = std::sin(a), cA = -std::cos(a);
                 g.setColour(t.db >= 10.0f ? th.accentDyn : th.textMuted);
@@ -911,7 +1008,6 @@ public:
                            32, 12, juce::Justification::centred);
             }
 
-            // Smooth glowing orange needle
             const float nNorm = 1.0f - std::clamp(needleGr / 20.0f, 0.0f, 1.0f);
             const float nAng  = minDeg + nNorm * (maxDeg - minDeg);
             const float nTipX = pivotX + std::sin(nAng) * (arcR + 1.0f);
@@ -924,7 +1020,6 @@ public:
             g.setColour(th.accentTone.brighter(0.25f));
             g.drawLine(nBaseX, nBaseY, nTipX, nTipY, 2.2f);
 
-            // Top-left title & bottom digital GR pill
             g.setColour(th.textMuted);
             g.setFont(makeFont(9.2f, true));
             g.drawText(voxcraft::i18n::tr(voxcraft::i18n::StrId::dynGrLabel),
@@ -951,7 +1046,6 @@ public:
             g.drawRoundedRectangle(box.reduced(0.5f), 10.0f, 1.0f);
         }
 
-        // Bottom dual split GR meters
         if (! meterAreaBounds.isEmpty())
         {
             auto meterArea = meterAreaBounds.toFloat();
@@ -1034,7 +1128,7 @@ private:
     float needleGr = 0.0f;
 };
 
-// -------------------- 5. SPACE DECK (TWIN CYAN/PINK LED METERS + DELAY MS + DUCK BAR + DARK/BRIGHT FADER) --------------------
+// -------------------- 5. SPACE DECK (TWIN CYAN/PINK LEDS + DUAL REV DUCK & DEL DUCK METERS + DELAY MS) --------------------
 class SpaceDeck : public juce::Component
 {
 public:
@@ -1042,12 +1136,13 @@ public:
         : processor(proc),
           vocalChain(proc.getVocalChain()),
           revToneFader(proc.getAPVTS(), voxcraft::params::ids::reverbTone, "", currentTheme().accentSpace, "%", "DARK", "BRIGHT"),
-          revMix(proc.getAPVTS(),   voxcraft::params::ids::reverbMix,     "REV MIX",    currentTheme().accentSpace, "%"),
-          revTime(proc.getAPVTS(),  voxcraft::params::ids::reverbTime,    "REV TIME",   currentTheme().accentSpace, " s"),
-          delMix(proc.getAPVTS(),   voxcraft::params::ids::delayMix,      "DLY MIX",    currentTheme().accentFx,    "%"),
-          delFb(proc.getAPVTS(),    voxcraft::params::ids::delayFeedback, "FEEDBACK",   currentTheme().accentFx,    "%"),
-          delTone(proc.getAPVTS(),  voxcraft::params::ids::delayTone,     "DLY TONE",   currentTheme().accentFx,    "%", true),
-          duckKnob(proc.getAPVTS(), voxcraft::params::ids::spaceDuck,     "VOCAL DUCK", currentTheme().accentAI,    "%")
+          revMix(proc.getAPVTS(),      voxcraft::params::ids::reverbMix,     "REV MIX",  currentTheme().accentSpace, "%"),
+          revTime(proc.getAPVTS(),     voxcraft::params::ids::reverbTime,    "REV TIME", currentTheme().accentSpace, " s"),
+          delMix(proc.getAPVTS(),      voxcraft::params::ids::delayMix,      "DLY MIX",  currentTheme().accentFx,    "%"),
+          delFb(proc.getAPVTS(),       voxcraft::params::ids::delayFeedback, "FEEDBACK", currentTheme().accentFx,    "%"),
+          delTone(proc.getAPVTS(),     voxcraft::params::ids::delayTone,     "DLY TONE", currentTheme().accentFx,    "%", true),
+          revDuckKnob(proc.getAPVTS(), voxcraft::params::ids::spaceDuck,     "REV DUCK", currentTheme().accentSpace, "%"),
+          delDuckKnob(proc.getAPVTS(), voxcraft::params::ids::delayDuck,     "DEL DUCK", currentTheme().accentFx,    "%")
     {
         auto& apvts = processor.getAPVTS();
         revLbl.setFont(makeFont(9.0f, true));
@@ -1085,10 +1180,26 @@ public:
         addAndMakeVisible(delMix);
         addAndMakeVisible(delFb);
         addAndMakeVisible(delTone);
-        addAndMakeVisible(duckKnob);
+        addAndMakeVisible(revDuckKnob);
+        addAndMakeVisible(delDuckKnob);
 
         refreshLocalizedStrings();
         syncThemeColours();
+    }
+
+    void setOnInteract(std::function<void(juce::Component&)> cb)
+    {
+        revToneFader.setOnInteract(cb);
+        revMix.setOnInteract(cb);
+        revTime.setOnInteract(cb);
+        delMix.setOnInteract(cb);
+        delFb.setOnInteract(cb);
+        delTone.setOnInteract(cb);
+        revDuckKnob.setOnInteract(cb);
+        delDuckKnob.setOnInteract(cb);
+        revBox.onChange = [this, cb] { if (cb) cb(revBox); };
+        syncBox.onChange = [this, cb] { if (cb) cb(syncBox); };
+        delayToggle.onClick = [this, cb] { if (cb) cb(delayToggle); };
     }
 
     void refreshLocalizedStrings()
@@ -1096,6 +1207,8 @@ public:
         revLbl.setText(voxcraft::i18n::tr(voxcraft::i18n::StrId::spaceModeLbl), juce::dontSendNotification);
         revToneFader.setLabels("", voxcraft::i18n::tr(voxcraft::i18n::StrId::spaceToneDark),
                                    voxcraft::i18n::tr(voxcraft::i18n::StrId::spaceToneBright));
+        revDuckKnob.setLabelText(voxcraft::i18n::tr(voxcraft::i18n::StrId::reverbDuckLbl));
+        delDuckKnob.setLabelText(voxcraft::i18n::tr(voxcraft::i18n::StrId::delayDuckLbl));
         repaint();
     }
 
@@ -1105,9 +1218,8 @@ public:
         revLbl.setColour(juce::Label::textColourId, th.accentSpace);
         delayToggle.setColour(juce::TextButton::buttonOnColourId, th.accentFx.withAlpha(0.34f));
         revToneFader.setAccentColour(th.accentSpace); revToneFader.syncLabelTheme();
-        for (auto* k : { &revMix, &revTime }) { k->setAccentColour(th.accentSpace); k->syncLabelTheme(); }
-        for (auto* k : { &delMix, &delFb, &delTone }) { k->setAccentColour(th.accentFx); k->syncLabelTheme(); }
-        duckKnob.setAccentColour(th.accentAI); duckKnob.syncLabelTheme();
+        for (auto* k : { &revMix, &revTime, &revDuckKnob }) { k->setAccentColour(th.accentSpace); k->syncLabelTheme(); }
+        for (auto* k : { &delMix, &delFb, &delTone, &delDuckKnob }) { k->setAccentColour(th.accentFx); k->syncLabelTheme(); }
     }
 
     void updateLiveVisuals()
@@ -1126,7 +1238,6 @@ public:
 
         const auto& sp = vocalChain.getSpaceModule();
 
-        // 1. Top CRT Segmented REVERB & DELAY Visualizer + Vertical DUCK LED Column
         if (! crtStageBounds.isEmpty())
         {
             auto crt = crtStageBounds.toFloat();
@@ -1136,10 +1247,9 @@ public:
             g.drawRoundedRectangle(crt.reduced(0.5f), 10.0f, 1.1f);
 
             auto in = crt.reduced(12.0f, 8.0f);
-            auto duckColArea = in.removeFromRight(58.0f);
+            auto duckColArea = in.removeFromRight(92.0f);
             in.removeFromRight(10.0f);
 
-            // Twin 12-segment REVERB (Cyan) + DELAY (Pink) horizontal LED bars
             auto revRow = in.removeFromTop(in.getHeight() * 0.46f);
             in.removeFromTop(6.0f);
             auto delRow = in;
@@ -1148,11 +1258,11 @@ public:
             {
                 g.setColour(col.brighter(0.25f));
                 g.setFont(makeFont(9.5f, true));
-                g.drawText(title, r.removeFromLeft(66.0f).toNearestInt(), juce::Justification::centredLeft);
+                g.drawText(title, r.removeFromLeft(64.0f).toNearestInt(), juce::Justification::centredLeft);
 
                 if (extraBadge.isNotEmpty())
                 {
-                    auto badge = r.removeFromRight(70.0f).reduced(2.0f, 2.0f);
+                    auto badge = r.removeFromRight(68.0f).reduced(2.0f, 2.0f);
                     g.setColour(th.bgInput);
                     g.fillRoundedRectangle(badge, 6.0f);
                     g.setColour(col.withAlpha(0.75f));
@@ -1188,27 +1298,35 @@ public:
             const int syncIdx = static_cast<int>(std::round(processor.getAPVTS().getRawParameterValue(voxcraft::params::ids::delaySyncDiv)->load()));
             const float delMs = voxcraft::dsp::SpaceModule::getEffectiveDelayMs(syncIdx, processor.getLastHostBpm());
 
-            drawLedMeter(revRow, voxcraft::i18n::tr(voxcraft::i18n::StrId::spaceRevLabel), revLedSmooth, th.accentTune, {});
+            drawLedMeter(revRow, voxcraft::i18n::tr(voxcraft::i18n::StrId::spaceRevLabel), revLedSmooth, th.accentSpace, {});
             drawLedMeter(delRow, voxcraft::i18n::tr(voxcraft::i18n::StrId::spaceDelLabel), delLedSmooth, th.accentFx,
                          juce::String(static_cast<int>(std::round(delMs))) + " ms");
 
-            // Right Vertical DUCK Meter Column
-            const float duckDb = sp.getDuckGrDb();
-            g.setColour(th.accentAI);
-            g.setFont(makeFont(8.4f, true));
-            g.drawText(voxcraft::i18n::tr(voxcraft::i18n::StrId::spaceDuckLabel), duckColArea.removeFromBottom(12.0f), juce::Justification::centred);
-            g.setColour(th.textMain);
-            g.drawText("-" + juce::String(duckDb, 1), duckColArea.removeFromTop(12.0f), juce::Justification::centred);
-            auto vTrack = duckColArea.withSizeKeepingCentre(16.0f, std::max(10.0f, duckColArea.getHeight() - 4.0f));
-            g.setColour(th.bgCard);
-            g.fillRoundedRectangle(vTrack, 4.0f);
-            const float dFrac = std::clamp(duckDb / 16.0f, 0.0f, 1.0f);
-            if (dFrac > 0.01f)
+            // Twin Independent DUCK GR Columns (REV DUCK & DEL DUCK)
+            auto drawDuckCol = [&](juce::Rectangle<float> colR, const char* lbl, float dbVal, juce::Colour col)
             {
-                const float fh = vTrack.getHeight() * dFrac;
-                g.setColour(th.accentAI);
-                g.fillRoundedRectangle(vTrack.getX() + 2.0f, vTrack.getBottom() - fh, vTrack.getWidth() - 4.0f, fh, 3.0f);
-            }
+                g.setColour(col);
+                g.setFont(makeFont(7.8f, true));
+                g.drawText(lbl, colR.removeFromBottom(11.0f), juce::Justification::centred);
+                g.setColour(th.textMain);
+                g.setFont(makeFont(8.0f, true));
+                g.drawText("-" + juce::String(dbVal, 1), colR.removeFromTop(11.0f), juce::Justification::centred);
+
+                auto track = colR.withSizeKeepingCentre(13.0f, std::max(8.0f, colR.getHeight() - 3.0f));
+                g.setColour(th.bgCard);
+                g.fillRoundedRectangle(track, 3.5f);
+                const float frac = std::clamp(dbVal / 16.0f, 0.0f, 1.0f);
+                if (frac > 0.01f)
+                {
+                    const float fh = track.getHeight() * frac;
+                    g.setColour(col);
+                    g.fillRoundedRectangle(track.getX() + 1.5f, track.getBottom() - fh, track.getWidth() - 3.0f, fh, 2.5f);
+                }
+            };
+
+            drawDuckCol(duckColArea.removeFromLeft(44.0f), "REV DK", sp.getDuckGrDb(),      th.accentSpace);
+            duckColArea.removeFromLeft(4.0f);
+            drawDuckCol(duckColArea,                     "DEL DK", sp.getDelayDuckGrDb(), th.accentFx);
         }
 
         for (const auto& r : { revBoxBounds.toFloat(), delBoxBounds.toFloat() })
@@ -1227,10 +1345,7 @@ public:
         crtStageBounds = area.removeFromTop(crtH);
         area.removeFromTop(6);
 
-        auto duckCol = area.removeFromRight(84);
-        area.removeFromRight(8);
-
-        revBoxBounds = area.removeFromLeft(static_cast<int>(area.getWidth() * 0.48f));
+        revBoxBounds = area.removeFromLeft(area.getWidth() / 2 - 4);
         area.removeFromLeft(8);
         delBoxBounds = area;
 
@@ -1241,22 +1356,22 @@ public:
         rIn.removeFromTop(4);
         revToneFader.setBounds(rIn.removeFromBottom(32));
         rIn.removeFromBottom(4);
-        const int kwL = (rIn.getWidth() - 8) / 2;
+        const int kwL = (rIn.getWidth() - 8) / 3;
         revMix.setBounds(rIn.getX(), rIn.getY(), kwL, rIn.getHeight());
-        revTime.setBounds(rIn.getX() + kwL + 8, rIn.getY(), kwL, rIn.getHeight());
+        revTime.setBounds(rIn.getX() + kwL + 4, rIn.getY(), kwL, rIn.getHeight());
+        revDuckKnob.setBounds(rIn.getX() + 2 * (kwL + 4), rIn.getY(), kwL, rIn.getHeight());
 
         auto dIn = delBoxBounds.reduced(8, 6);
         auto dHdr = dIn.removeFromTop(26);
-        delayToggle.setBounds(dHdr.removeFromLeft(84));
+        delayToggle.setBounds(dHdr.removeFromLeft(82));
         dHdr.removeFromLeft(6);
         syncBox.setBounds(dHdr);
         dIn.removeFromTop(6);
-        const int kwR = (dIn.getWidth() - 8) / 3;
+        const int kwR = (dIn.getWidth() - 12) / 4;
         delMix.setBounds(dIn.getX(), dIn.getY(), kwR, dIn.getHeight());
-        delFb.setBounds(dIn.getX() + kwR + 4, dIn.getY(), kwR, dIn.getHeight());
+        delFb.setBounds(dIn.getX() + (kwR + 4), dIn.getY(), kwR, dIn.getHeight());
         delTone.setBounds(dIn.getX() + 2 * (kwR + 4), dIn.getY(), kwR, dIn.getHeight());
-
-        duckKnob.setBounds(duckCol.withSizeKeepingCentre(duckCol.getWidth(), std::min(148, duckCol.getHeight())));
+        delDuckKnob.setBounds(dIn.getX() + 3 * (kwR + 4), dIn.getY(), kwR, dIn.getHeight());
     }
 
 private:
@@ -1269,7 +1384,7 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> delayOnAtt;
 
     TactileFader revToneFader;
-    LabeledKnob revMix, revTime, delMix, delFb, delTone, duckKnob;
+    LabeledKnob revMix, revTime, delMix, delFb, delTone, revDuckKnob, delDuckKnob;
 
     juce::Rectangle<int> crtStageBounds, revBoxBounds, delBoxBounds;
     float revLedSmooth = 0.0f;
@@ -1293,6 +1408,16 @@ public:
         addAndMakeVisible(fx2Amt);
         refreshLocalizedStrings();
         syncThemeColours();
+    }
+
+    void setOnInteract(std::function<void(juce::Component&)> cb)
+    {
+        fx1Amt.setOnInteract(cb);
+        fx2Amt.setOnInteract(cb);
+        box1.onChange = [this, cb] { if (cb) cb(box1); };
+        box2.onChange = [this, cb] { if (cb) cb(box2); };
+        post1.onClick = [this, cb] { if (cb) cb(post1); };
+        post2.onClick = [this, cb] { if (cb) cb(post2); };
     }
 
     void refreshLocalizedStrings()
@@ -1329,7 +1454,6 @@ public:
         auto b = getLocalBounds().toFloat().reduced(8.0f, 4.0f);
         drawGlassCard(g, b, 12.0f, th.accentFx, false);
 
-        // 1. Top CRT Dual Intersecting Modulation Sine Waves
         if (! waveBoxBounds.isEmpty())
         {
             auto crt = waveBoxBounds.toFloat();
@@ -1349,7 +1473,6 @@ public:
             g.setColour(th.border.withAlpha(0.32f));
             g.drawHorizontalLine(static_cast<int>(cy), plot.getX(), plot.getRight());
 
-            // Subtle scanlines
             g.setColour(juce::Colours::black.withAlpha(0.11f));
             for (int sy = static_cast<int>(plot.getY()) + 2; sy < static_cast<int>(plot.getBottom()); sy += 4)
                 g.drawHorizontalLine(sy, plot.getX(), plot.getRight());
@@ -1455,15 +1578,243 @@ private:
     float phase = 0.0f;
 };
 
-// -------------------- UNIFIED CENTERED MONITOR STAGE (8 SCREENS + INSIDE HUD + PILL STRIP) --------------------
+// -------------------- 8. INLINE CRT QUICK SETTINGS VIEW (8 THEMES + 7 LANGS + ENGINE + LUFS + FULL OVERLAY) --------------------
+class CrtQuickSettingsView : public juce::Component
+{
+public:
+    CrtQuickSettingsView(VoxCraftAudioProcessor& proc,
+                         std::function<void()> onQuickChanged,
+                         std::function<void()> onOpenFullOverlay)
+        : processor(proc),
+          changedCb(std::move(onQuickChanged)),
+          fullCb(std::move(onOpenFullOverlay))
+    {
+        hdrLbl.setFont(makeFont(13.0f, true));
+        addAndMakeVisible(hdrLbl);
+
+        themesLbl.setFont(makeFont(10.0f, true));
+        addAndMakeVisible(themesLbl);
+
+        for (int i = 0; i < 8; ++i)
+        {
+            themeSwatches[static_cast<size_t>(i)] = std::make_unique<ThemeSwatchButton>(i, [this](int idx)
+            {
+                auto s = processor.getPluginSettings().get();
+                s.themeIndex = std::clamp(idx, 0, 7);
+                setActiveTheme(s.themeIndex);
+                processor.applyPluginSettings(s);
+                syncFromSettings();
+                if (changedCb) changedCb();
+            });
+            addAndMakeVisible(*themeSwatches[static_cast<size_t>(i)]);
+        }
+
+        langLbl.setFont(makeFont(10.0f, true));
+        addAndMakeVisible(langLbl);
+
+        static constexpr std::array<const char*, voxcraft::i18n::kNumLanguages> shortLangs {{
+            "PT-PT", "PT-BR", "EN", "ES", "FR", "DE", "IT"
+        }};
+        for (int i = 0; i < voxcraft::i18n::kNumLanguages; ++i)
+        {
+            auto& btn = langPills[static_cast<size_t>(i)];
+            btn.setButtonText(shortLangs[static_cast<size_t>(i)]);
+            btn.setClickingTogglesState(false);
+            btn.onClick = [this, i]
+            {
+                auto s = processor.getPluginSettings().get();
+                s.uiLanguage = i;
+                voxcraft::i18n::setActiveLanguage(i);
+                processor.applyPluginSettings(s);
+                refreshLocalizedStrings();
+                syncFromSettings();
+                if (changedCb) changedCb();
+            };
+            addAndMakeVisible(btn);
+        }
+
+        engineBtn.onClick = [this]
+        {
+            auto& apvts = processor.getAPVTS();
+            const int cur = static_cast<int>(std::round(apvts.getRawParameterValue(voxcraft::params::ids::tuneMode)->load()));
+            const int nxt = (cur == 0) ? 1 : 0;
+            if (auto* p = apvts.getParameter(voxcraft::params::ids::tuneMode))
+                p->setValueNotifyingHost(static_cast<float>(nxt));
+            processor.syncLatencyImmediate();
+            auto s = processor.getPluginSettings().get();
+            s.defaultEngineMode = nxt;
+            processor.applyPluginSettings(s);
+            syncFromSettings();
+            if (changedCb) changedCb();
+        };
+        addAndMakeVisible(engineBtn);
+
+        recMuteBtn.onClick = [this]
+        {
+            auto& apvts = processor.getAPVTS();
+            const int cur = static_cast<int>(std::round(apvts.getRawParameterValue(voxcraft::params::ids::recMuteMode)->load()));
+            const int nxt = (cur + 1) % 3;
+            if (auto* p = apvts.getParameter(voxcraft::params::ids::recMuteMode))
+                p->setValueNotifyingHost(p->convertTo0to1(static_cast<float>(nxt)));
+            syncFromSettings();
+            if (changedCb) changedCb();
+        };
+        addAndMakeVisible(recMuteBtn);
+
+        lufsBtn.onClick = [this]
+        {
+            auto s = processor.getPluginSettings().get();
+            if      (s.targetLufs <= -15.0f) s.targetLufs = -14.0f;
+            else if (s.targetLufs <= -13.0f) s.targetLufs = -12.0f;
+            else if (s.targetLufs <= -11.0f) s.targetLufs = -10.0f;
+            else                             s.targetLufs = -16.0f;
+            processor.applyPluginSettings(s);
+            syncFromSettings();
+            if (changedCb) changedCb();
+        };
+        addAndMakeVisible(lufsBtn);
+
+        fullSettingsBtn.onClick = [this]
+        {
+            if (fullCb) fullCb();
+        };
+        addAndMakeVisible(fullSettingsBtn);
+
+        refreshLocalizedStrings();
+        syncThemeColours();
+    }
+
+    void refreshLocalizedStrings()
+    {
+        hdrLbl.setText(voxcraft::i18n::tr(voxcraft::i18n::StrId::setTitle), juce::dontSendNotification);
+        themesLbl.setText(voxcraft::i18n::tr(voxcraft::i18n::StrId::setTheme), juce::dontSendNotification);
+        langLbl.setText(voxcraft::i18n::tr(voxcraft::i18n::StrId::setUiLang), juce::dontSendNotification);
+        fullSettingsBtn.setButtonText(voxcraft::i18n::tr(voxcraft::i18n::StrId::settingsBtn) + " + AI...");
+
+        static constexpr std::array<voxcraft::i18n::StrId, 8> themeIds {
+            voxcraft::i18n::StrId::theme0, voxcraft::i18n::StrId::theme1,
+            voxcraft::i18n::StrId::theme2, voxcraft::i18n::StrId::theme3,
+            voxcraft::i18n::StrId::theme4, voxcraft::i18n::StrId::theme5,
+            voxcraft::i18n::StrId::theme6, voxcraft::i18n::StrId::theme7
+        };
+        for (int i = 0; i < 8; ++i)
+            themeSwatches[static_cast<size_t>(i)]->setThemeTitle(voxcraft::i18n::tr(themeIds[static_cast<size_t>(i)]));
+
+        syncFromSettings();
+    }
+
+    void syncThemeColours()
+    {
+        const auto th = currentTheme();
+        hdrLbl.setColour(juce::Label::textColourId, th.accentTune.brighter(0.25f));
+        themesLbl.setColour(juce::Label::textColourId, th.textMuted);
+        langLbl.setColour(juce::Label::textColourId, th.textMuted);
+        fullSettingsBtn.setColour(juce::TextButton::buttonColourId, th.accentAI.withAlpha(0.32f));
+        fullSettingsBtn.setColour(juce::TextButton::textColourOffId, th.accentAI.brighter(0.35f));
+        syncFromSettings();
+    }
+
+    void syncFromSettings()
+    {
+        const auto th = currentTheme();
+        const auto s = processor.getPluginSettings().get();
+        for (int i = 0; i < 8; ++i)
+            themeSwatches[static_cast<size_t>(i)]->setSelected(i == std::clamp(s.themeIndex, 0, 7));
+
+        for (int i = 0; i < voxcraft::i18n::kNumLanguages; ++i)
+        {
+            const bool active = (i == s.uiLanguage);
+            auto& btn = langPills[static_cast<size_t>(i)];
+            btn.setToggleState(active, juce::dontSendNotification);
+            btn.setColour(juce::TextButton::buttonColourId, active ? th.accentTune.withAlpha(0.32f) : th.bgInput);
+            btn.setColour(juce::TextButton::textColourOffId, active ? th.textMain : th.textMuted);
+        }
+
+        const int modeIdx = static_cast<int>(std::round(processor.getAPVTS().getRawParameterValue(voxcraft::params::ids::tuneMode)->load()));
+        engineBtn.setButtonText(modeIdx == 0 ? "ENGINE: LIVE (~5ms)" : "ENGINE: STUDIO HQ");
+        engineBtn.setColour(juce::TextButton::buttonColourId, (modeIdx == 0 ? th.amberWarn : th.accentAI).withAlpha(0.24f));
+        engineBtn.setColour(juce::TextButton::textColourOffId, th.textMain);
+
+        const int recIdx = static_cast<int>(std::round(processor.getAPVTS().getRawParameterValue(voxcraft::params::ids::recMuteMode)->load()));
+        const auto recStr = (recIdx == 0) ? voxcraft::i18n::tr(voxcraft::i18n::StrId::recMuteOff)
+                          : ((recIdx == 1) ? voxcraft::i18n::tr(voxcraft::i18n::StrId::recMuteAuto)
+                                           : voxcraft::i18n::tr(voxcraft::i18n::StrId::recMuteLive));
+        recMuteBtn.setButtonText(recStr);
+        recMuteBtn.setColour(juce::TextButton::buttonColourId, (recIdx == 0 ? th.bgInput : th.danger.withAlpha(0.30f)));
+        recMuteBtn.setColour(juce::TextButton::textColourOffId, th.textMain);
+
+        lufsBtn.setButtonText("TARGET: " + juce::String(static_cast<int>(std::round(s.targetLufs))) + " LUFS");
+        lufsBtn.setColour(juce::TextButton::buttonColourId, th.accentClean.withAlpha(0.22f));
+        lufsBtn.setColour(juce::TextButton::textColourOffId, th.textMain);
+    }
+
+    void paint(juce::Graphics& g) override
+    {
+        drawGlassCard(g, getLocalBounds().toFloat().reduced(8.0f, 4.0f), 12.0f, currentTheme().accentAI, false);
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds().reduced(18, 12);
+        auto top = area.removeFromTop(24);
+        fullSettingsBtn.setBounds(top.removeFromRight(180));
+        top.removeFromRight(8);
+        hdrLbl.setBounds(top);
+        area.removeFromTop(8);
+
+        themesLbl.setBounds(area.removeFromTop(15));
+        area.removeFromTop(4);
+        auto swGrid = area.removeFromTop(82);
+        const int swW = (swGrid.getWidth() - 18) / 4;
+        const int swH = 38;
+        for (int i = 0; i < 8; ++i)
+        {
+            const int r = i / 4;
+            const int c = i % 4;
+            themeSwatches[static_cast<size_t>(i)]->setBounds(swGrid.getX() + c * (swW + 6),
+                                                             swGrid.getY() + r * (swH + 6),
+                                                             swW, swH);
+        }
+        area.removeFromTop(10);
+
+        langLbl.setBounds(area.removeFromTop(15));
+        area.removeFromTop(4);
+        auto lRow = area.removeFromTop(26);
+        const int lw = (lRow.getWidth() - 6 * 5) / 7;
+        for (int i = 0; i < voxcraft::i18n::kNumLanguages; ++i)
+            langPills[static_cast<size_t>(i)].setBounds(lRow.getX() + i * (lw + 5), lRow.getY(), lw, 26);
+        area.removeFromTop(10);
+
+        auto botRow = area.removeFromTop(28);
+        const int bw = (botRow.getWidth() - 16) / 3;
+        engineBtn.setBounds(botRow.removeFromLeft(bw));
+        botRow.removeFromLeft(8);
+        recMuteBtn.setBounds(botRow.removeFromLeft(bw));
+        botRow.removeFromLeft(8);
+        lufsBtn.setBounds(botRow);
+    }
+
+private:
+    VoxCraftAudioProcessor& processor;
+    std::function<void()> changedCb, fullCb;
+
+    juce::Label hdrLbl, themesLbl, langLbl;
+    std::array<std::unique_ptr<ThemeSwatchButton>, 8> themeSwatches;
+    std::array<juce::TextButton, voxcraft::i18n::kNumLanguages> langPills;
+    juce::TextButton engineBtn, recMuteBtn, lufsBtn, fullSettingsBtn;
+};
+
+// -------------------- UNIFIED CENTERED MONITOR STAGE (9 SCREENS + INSIDE CRT HUD + PILL STRIP) --------------------
 class MonitorStageComponent : public juce::Component,
                               private juce::Timer
 {
 public:
     MonitorStageComponent(VoxCraftAudioProcessor& proc,
                           std::function<void()> onUndoClicked,
-                          std::function<void(const juce::String&)> onAiApplied)
+                          std::function<void(const juce::String&)> onAiApplied,
+                          std::function<void()> onOpenFullSettings)
         : processor(proc),
+          openFullSettingsCb(std::move(onOpenFullSettings)),
           homeAiView(proc,
                      std::move(onUndoClicked),
                      [this] { selectTab(7); },
@@ -1474,38 +1825,75 @@ public:
           dynamicsDeck(proc.getAPVTS(), proc.getVocalChain()),
           spaceDeck(proc),
           fxDeck(proc.getAPVTS()),
-          voiceAnalyzerView(proc)
+          voiceAnalyzerView(proc),
+          crtSettingsView(proc,
+                          [this] { if (onSettingsUpdatedCb) onSettingsUpdatedCb(); },
+                          [this] { if (openFullSettingsCb) openFullSettingsCb(); })
     {
         auto& apvts = processor.getAPVTS();
-        const auto th = currentTheme();
 
-        backHomeBtn.onClick = [this] { selectTab(0); };
-        addAndMakeVisible(backHomeBtn);
+        // Top CRT HUD controls
+        hudHomeBtn.onClick = [this] { selectTab(0); };
+        addAndMakeVisible(hudHomeBtn);
 
-        keyPrevBtn.setButtonText("<");
-        keyNextBtn.setButtonText(">");
-        scalePrevBtn.setButtonText("<");
-        scaleNextBtn.setButtonText(">");
+        hudEngineBtn.onClick = [this]
+        {
+            const int cur = static_cast<int>(std::round(processor.getAPVTS().getRawParameterValue(voxcraft::params::ids::tuneMode)->load()));
+            const int nxt = (cur == 0) ? 1 : 0;
+            if (auto* p = processor.getAPVTS().getParameter(voxcraft::params::ids::tuneMode))
+                p->setValueNotifyingHost(static_cast<float>(nxt));
+            processor.syncLatencyImmediate();
+            refreshTopHudStatus();
+            if (onControlInteractCb) onControlInteractCb(hudEngineBtn);
+        };
+        addAndMakeVisible(hudEngineBtn);
 
-        keyPrevBtn.onClick   = [this] { stepParamChoice(voxcraft::params::ids::tuneKey, -1, 12); };
-        keyNextBtn.onClick   = [this] { stepParamChoice(voxcraft::params::ids::tuneKey, +1, 12); };
-        scalePrevBtn.onClick = [this] { stepParamChoice(voxcraft::params::ids::tuneScale, -1, 11); };
-        scaleNextBtn.onClick = [this] { stepParamChoice(voxcraft::params::ids::tuneScale, +1, 11); };
+        hudRecMuteBtn.onClick = [this]
+        {
+            const int cur = static_cast<int>(std::round(processor.getAPVTS().getRawParameterValue(voxcraft::params::ids::recMuteMode)->load()));
+            const int nxt = (cur + 1) % 3;
+            if (auto* p = processor.getAPVTS().getRawParameterValue(voxcraft::params::ids::recMuteMode) ? processor.getAPVTS().getParameter(voxcraft::params::ids::recMuteMode) : nullptr)
+                p->setValueNotifyingHost(p->convertTo0to1(static_cast<float>(nxt)));
+            refreshTopHudStatus();
+            if (onControlInteractCb) onControlInteractCb(hudRecMuteBtn);
+        };
+        addAndMakeVisible(hudRecMuteBtn);
 
-        for (auto* b : { &keyPrevBtn, &keyNextBtn, &scalePrevBtn, &scaleNextBtn })
-            addAndMakeVisible(*b);
+        hudAbBtn.onClick = [this]
+        {
+            processor.toggleAB();
+            refreshTopHudStatus();
+            if (onControlInteractCb) onControlInteractCb(hudAbBtn);
+        };
+        addAndMakeVisible(hudAbBtn);
 
-        tabs[0] = std::make_unique<MonitorTabPill>(nullptr, nullptr, "", th.accentAI,    [this] { selectTab(0); });
-        tabs[1] = std::make_unique<MonitorTabPill>(&apvts, voxcraft::params::ids::tuneOn,     "", th.accentTune,  [this] { selectTab(1); });
-        tabs[2] = std::make_unique<MonitorTabPill>(&apvts, voxcraft::params::ids::cleanupOn,  "", th.accentClean, [this] { selectTab(2); });
-        tabs[3] = std::make_unique<MonitorTabPill>(&apvts, voxcraft::params::ids::toneOn,     "", th.accentTone,  [this] { selectTab(3); });
-        tabs[4] = std::make_unique<MonitorTabPill>(&apvts, voxcraft::params::ids::dynamicsOn, "", th.accentDyn,   [this] { selectTab(4); });
-        tabs[5] = std::make_unique<MonitorTabPill>(&apvts, voxcraft::params::ids::spaceOn,    "", th.accentSpace, [this] { selectTab(5); });
-        tabs[6] = std::make_unique<MonitorTabPill>(&apvts, voxcraft::params::ids::fxOn,       "", th.accentFx,    [this] { selectTab(6); });
-        tabs[7] = std::make_unique<MonitorTabPill>(nullptr, nullptr, "", th.accentTune, [this] { selectTab(7); });
+        hudCopyAbBtn.setButtonText("A>B");
+        hudCopyAbBtn.onClick = [this]
+        {
+            processor.copyActiveToOtherSlot();
+            refreshTopHudStatus();
+        };
+        addAndMakeVisible(hudCopyAbBtn);
 
-        for (auto& t : tabs)
-            addAndMakeVisible(*t);
+        hudSettingsBtn.setButtonText(voxcraft::u8("\xe2\x9a\x99")); // ⚙
+        hudSettingsBtn.onClick = [this]
+        {
+            selectTab(activeTab == 8 ? 0 : 8);
+        };
+        addAndMakeVisible(hudSettingsBtn);
+
+        // Wire interaction propagation across all DSP decks -> VoxBot magic lightning bolts
+        auto deckInteract = [this](juce::Component& comp)
+        {
+            if (onControlInteractCb)
+                onControlInteractCb(comp);
+        };
+        tuneDeck.setOnInteract(deckInteract);
+        cleanupDeck.setOnInteract(deckInteract);
+        toneDeck.setOnInteract(deckInteract);
+        dynamicsDeck.setOnInteract(deckInteract);
+        spaceDeck.setOnInteract(deckInteract);
+        fxDeck.setOnInteract(deckInteract);
 
         addChildComponent(homeAiView);
         addChildComponent(tuneDeck);
@@ -1515,25 +1903,130 @@ public:
         addChildComponent(spaceDeck);
         addChildComponent(fxDeck);
         addChildComponent(voiceAnalyzerView);
+        addChildComponent(crtSettingsView);
 
-        refreshLocalizedStrings();
+        struct TabDef
+        {
+            voxcraft::i18n::StrId strId;
+            const char* powerPid;
+        };
+        static constexpr std::array<TabDef, 8> defs {{
+            { voxcraft::i18n::StrId::tabHome,     nullptr },
+            { voxcraft::i18n::StrId::tabTune,     voxcraft::params::ids::tuneOn },
+            { voxcraft::i18n::StrId::tabCleanup,  voxcraft::params::ids::cleanupOn },
+            { voxcraft::i18n::StrId::tabTone,     voxcraft::params::ids::toneOn },
+            { voxcraft::i18n::StrId::tabDyn,      voxcraft::params::ids::dynamicsOn },
+            { voxcraft::i18n::StrId::tabSpace,    voxcraft::params::ids::spaceOn },
+            { voxcraft::i18n::StrId::tabFx,       voxcraft::params::ids::fxOn },
+            { voxcraft::i18n::StrId::tabVoice,    nullptr }
+        }};
+
+        for (size_t i = 0; i < defs.size(); ++i)
+        {
+            const int idx = static_cast<int>(i);
+            const char* pid = defs[i].powerPid;
+            auto pill = std::make_unique<MonitorTabPill>(
+                voxcraft::i18n::tr(defs[i].strId),
+                tabAccent(idx),
+                pid != nullptr,
+                [this, idx] { selectTab(idx); },
+                [this, pid, idx]
+                {
+                    if (pid == nullptr) return;
+                    if (auto* p = processor.getAPVTS().getParameter(pid))
+                    {
+                        const bool currentlyOn = processor.getAPVTS().getRawParameterValue(pid)->load() >= 0.5f;
+                        p->setValueNotifyingHost(currentlyOn ? 0.0f : 1.0f);
+                        refreshPowerStates();
+                    }
+                    selectTab(idx);
+                });
+            addAndMakeVisible(*pill);
+            tabPills.push_back(std::move(pill));
+        }
+
+        juce::ignoreUnused(apvts);
         selectTab(0);
-        startTimerHz(24);
+        syncThemeColours();
+        refreshLocalizedStrings();
+        startTimerHz(20);
     }
 
-    ~MonitorStageComponent() override { stopTimer(); }
+    ~MonitorStageComponent() override
+    {
+        stopTimer();
+    }
+
+    void setOnTabChanged(std::function<void(int)> cb)              { onTabChangedCb = std::move(cb); }
+    void setOnControlInteract(std::function<void(juce::Component&)> cb) { onControlInteractCb = std::move(cb); }
+    void setOnSettingsUpdated(std::function<void()> cb)            { onSettingsUpdatedCb = std::move(cb); }
+
+    int getActiveTab() const noexcept { return activeTab; }
+
+    void selectTab(int idx)
+    {
+        activeTab = std::clamp(idx, 0, 8);
+        homeAiView.setVisible(activeTab == 0);
+        tuneDeck.setVisible(activeTab == 1);
+        cleanupDeck.setVisible(activeTab == 2);
+        toneDeck.setVisible(activeTab == 3);
+        dynamicsDeck.setVisible(activeTab == 4);
+        spaceDeck.setVisible(activeTab == 5);
+        fxDeck.setVisible(activeTab == 6);
+        voiceAnalyzerView.setVisible(activeTab == 7);
+        crtSettingsView.setVisible(activeTab == 8);
+
+        if (activeTab == 8)
+            crtSettingsView.syncFromSettings();
+
+        for (size_t i = 0; i < tabPills.size(); ++i)
+            tabPills[i]->setActiveTab(static_cast<int>(i) == activeTab);
+
+        refreshTopHudStatus();
+        resized();
+        repaint();
+        if (onTabChangedCb) onTabChangedCb(activeTab);
+    }
+
+    void triggerPresetSplash(const juce::String& name)
+    {
+        homeAiView.triggerPresetSplash(name);
+    }
+
+    void setTalkStatusMessage(const juce::String& msg, const juce::String& prefill = {})
+    {
+        homeAiView.setTalkStatusMessage(msg, prefill);
+    }
+
+    void submitPrompt(const juce::String& prompt)
+    {
+        selectTab(0);
+        homeAiView.submitPrompt(prompt);
+    }
+
+    void flashAutoKeyApplied()
+    {
+        tuneDeck.flashAutoKeyApplied();
+    }
+
+    void setSampleRate(double sr)
+    {
+        toneDeck.setSampleRate(sr);
+    }
 
     void refreshLocalizedStrings()
     {
-        backHomeBtn.setButtonText(voxcraft::i18n::tr(voxcraft::i18n::StrId::backBtn));
-        tabs[0]->setLabelText(voxcraft::i18n::tr(voxcraft::i18n::StrId::tabHome));
-        tabs[1]->setLabelText(voxcraft::i18n::tr(voxcraft::i18n::StrId::tabTune));
-        tabs[2]->setLabelText(voxcraft::i18n::tr(voxcraft::i18n::StrId::tabCleanup));
-        tabs[3]->setLabelText(voxcraft::i18n::tr(voxcraft::i18n::StrId::tabTone));
-        tabs[4]->setLabelText(voxcraft::i18n::tr(voxcraft::i18n::StrId::tabDyn));
-        tabs[5]->setLabelText(voxcraft::i18n::tr(voxcraft::i18n::StrId::tabSpace));
-        tabs[6]->setLabelText(voxcraft::i18n::tr(voxcraft::i18n::StrId::tabFx));
-        tabs[7]->setLabelText(voxcraft::i18n::tr(voxcraft::i18n::StrId::tabVoice));
+        static constexpr std::array<voxcraft::i18n::StrId, 8> tabIds {{
+            voxcraft::i18n::StrId::tabHome,     voxcraft::i18n::StrId::tabTune,
+            voxcraft::i18n::StrId::tabCleanup,  voxcraft::i18n::StrId::tabTone,
+            voxcraft::i18n::StrId::tabDyn,      voxcraft::i18n::StrId::tabSpace,
+            voxcraft::i18n::StrId::tabFx,       voxcraft::i18n::StrId::tabVoice
+        }};
+        for (size_t i = 0; i < tabIds.size() && i < tabPills.size(); ++i)
+            tabPills[i]->setTitleText(voxcraft::i18n::tr(tabIds[i]));
+
+        hudHomeBtn.setButtonText("< " + voxcraft::i18n::tr(voxcraft::i18n::StrId::tabHome));
+        hudSettingsBtn.setTooltip(voxcraft::i18n::tr(voxcraft::i18n::StrId::settingsBtn));
 
         homeAiView.refreshLocalizedStrings();
         tuneDeck.refreshLocalizedStrings();
@@ -1543,54 +2036,14 @@ public:
         spaceDeck.refreshLocalizedStrings();
         fxDeck.refreshLocalizedStrings();
         voiceAnalyzerView.refreshLocalizedStrings();
-        repaint();
-    }
-
-    void selectTab(int idx)
-    {
-        const int next = std::clamp(idx, 0, 7);
-        if (next != activeIndex)
-            tabFadeAlpha = 0.35f;
-        activeIndex = next;
-        for (int i = 0; i < 8; ++i)
-            tabs[static_cast<size_t>(i)]->setSelected(i == activeIndex);
-
-        homeAiView.setVisible(activeIndex == 0);
-        tuneDeck.setVisible(activeIndex == 1);
-        cleanupDeck.setVisible(activeIndex == 2);
-        toneDeck.setVisible(activeIndex == 3);
-        dynamicsDeck.setVisible(activeIndex == 4);
-        spaceDeck.setVisible(activeIndex == 5);
-        fxDeck.setVisible(activeIndex == 6);
-        voiceAnalyzerView.setVisible(activeIndex == 7);
-        backHomeBtn.setVisible(activeIndex != 0);
-        repaint();
-    }
-
-    int getActiveTab() const noexcept { return activeIndex; }
-    HomeAiStageView& getHomeAiView() noexcept { return homeAiView; }
-
-    void triggerPresetSplash(const juce::String& name)
-    {
-        homeAiView.triggerPresetSplash(name);
-        if (activeIndex != 0)
-        {
-            overlaySplashName = name.isNotEmpty() ? name : processor.getCurrentPresetName();
-            overlaySplashTimer = 1.6f;
-        }
+        crtSettingsView.refreshLocalizedStrings();
+        refreshTopHudStatus();
     }
 
     void syncThemeColours()
     {
-        const auto th = currentTheme();
-        tabs[0]->setAccentColour(th.accentAI);
-        tabs[1]->setAccentColour(th.accentTune);
-        tabs[2]->setAccentColour(th.accentClean);
-        tabs[3]->setAccentColour(th.accentTone);
-        tabs[4]->setAccentColour(th.accentDyn);
-        tabs[5]->setAccentColour(th.accentSpace);
-        tabs[6]->setAccentColour(th.accentFx);
-        tabs[7]->setAccentColour(th.accentTune);
+        for (size_t i = 0; i < tabPills.size(); ++i)
+            tabPills[i]->setAccentColour(tabAccent(static_cast<int>(i)));
 
         homeAiView.syncThemeColours();
         tuneDeck.syncThemeColours();
@@ -1599,184 +2052,183 @@ public:
         dynamicsDeck.syncThemeColours();
         spaceDeck.syncThemeColours();
         fxDeck.syncThemeColours();
+        voiceAnalyzerView.syncThemeColours();
+        crtSettingsView.syncThemeColours();
+        refreshTopHudStatus();
         repaint();
     }
 
-    juce::Colour getActiveAccentColour() const noexcept
+    void refreshTopHudStatus()
     {
         const auto th = currentTheme();
-        switch (activeIndex)
-        {
-            case 1: return th.accentTune;
-            case 2: return th.accentClean;
-            case 3: return th.accentTone;
-            case 4: return th.accentDyn;
-            case 5: return th.accentSpace;
-            case 6: return th.accentFx;
-            case 7: return th.accentTune;
-            default: return th.accentAI;
-        }
+        auto& apvts = processor.getAPVTS();
+
+        hudHomeBtn.setColour(juce::TextButton::buttonColourId, activeTab == 0 ? th.accentAI.withAlpha(0.32f) : th.bgInput);
+        hudHomeBtn.setColour(juce::TextButton::textColourOffId, activeTab == 0 ? th.textMain : th.textMuted);
+
+        const int modeIdx = static_cast<int>(std::round(apvts.getRawParameterValue(voxcraft::params::ids::tuneMode)->load()));
+        const float latMs = processor.getCurrentLatencyMs();
+        hudEngineBtn.setButtonText((modeIdx == 0 ? "LIVE " : "STUDIO ") + juce::String(latMs, 1) + " ms");
+        hudEngineBtn.setColour(juce::TextButton::buttonColourId, (modeIdx == 0 ? th.amberWarn : th.accentAI).withAlpha(0.24f));
+        hudEngineBtn.setColour(juce::TextButton::textColourOffId, (modeIdx == 0 ? th.amberWarn : th.accentAI).brighter(0.32f));
+
+        const int recIdx = static_cast<int>(std::round(apvts.getRawParameterValue(voxcraft::params::ids::recMuteMode)->load()));
+        const bool silencing = processor.getVocalChain().isRecMuteCurrentlySilencing();
+        const juce::String recLabel = (recIdx == 0) ? voxcraft::i18n::tr(voxcraft::i18n::StrId::recMuteOff)
+                                    : ((recIdx == 1) ? voxcraft::i18n::tr(voxcraft::i18n::StrId::recMuteAuto)
+                                                     : voxcraft::i18n::tr(voxcraft::i18n::StrId::recMuteLive));
+        hudRecMuteBtn.setButtonText(recLabel);
+        hudRecMuteBtn.setTooltip(voxcraft::i18n::tr(voxcraft::i18n::StrId::recMuteTooltip));
+        hudRecMuteBtn.setColour(juce::TextButton::buttonColourId,
+                                silencing ? th.danger.withAlpha(0.75f)
+                                          : (recIdx == 0 ? th.bgInput : th.amberWarn.withAlpha(0.24f)));
+        hudRecMuteBtn.setColour(juce::TextButton::textColourOffId,
+                                silencing ? juce::Colours::white : (recIdx == 0 ? th.textMuted : th.amberWarn.brighter(0.3f)));
+
+        const bool slotB = processor.isSlotBActive();
+        hudAbBtn.setButtonText(slotB ? "SLOT B" : "SLOT A");
+        hudAbBtn.setColour(juce::TextButton::buttonColourId, (slotB ? th.accentFx : th.accentTune).withAlpha(0.26f));
+        hudAbBtn.setColour(juce::TextButton::textColourOffId, th.textMain);
+
+        hudCopyAbBtn.setColour(juce::TextButton::buttonColourId, th.bgInput);
+        hudCopyAbBtn.setColour(juce::TextButton::textColourOffId, th.textMuted);
+
+        hudSettingsBtn.setColour(juce::TextButton::buttonColourId, activeTab == 8 ? th.accentTune.withAlpha(0.38f) : th.bgInput);
+        hudSettingsBtn.setColour(juce::TextButton::textColourOffId, activeTab == 8 ? th.textMain : th.textMuted);
     }
 
     void paint(juce::Graphics& g) override
     {
         const auto th = currentTheme();
-        auto b = getLocalBounds().toFloat();
-
-        juce::ColourGradient scrGrad(th.bgPanel, b.getX(), b.getY(),
-                                     th.bgDeep, b.getX(), b.getBottom(), false);
-        g.setGradientFill(scrGrad);
-        g.fillRoundedRectangle(b, 14.0f);
-
-        juce::ColourGradient sheen(juce::Colours::white.withAlpha(0.08f), b.getCentreX(), b.getY(),
-                                   juce::Colours::transparentBlack, b.getCentreX(), b.getY() + 68.0f, false);
-        g.setGradientFill(sheen);
-        g.fillRoundedRectangle(b.reduced(2.0f), 13.0f);
-
-        auto hud = b.reduced(10.0f, 5.0f).removeFromTop(22.0f);
-        const auto& keys = voxcraft::params::keyChoices();
-        const auto& scales = voxcraft::params::scaleChoices();
-        const int keyIdx   = std::clamp(static_cast<int>(std::round(processor.getAPVTS().getRawParameterValue(voxcraft::params::ids::tuneKey)->load())), 0, 11);
-        const int scaleIdx = std::clamp(static_cast<int>(std::round(processor.getAPVTS().getRawParameterValue(voxcraft::params::ids::tuneScale)->load())), 0, 10);
-        const int modeIdx  = static_cast<int>(std::round(processor.getAPVTS().getRawParameterValue(voxcraft::params::ids::tuneMode)->load()));
-
-        g.setFont(makeFont(10.2f, true));
-        g.setColour(th.textMuted);
-        g.drawText(voxcraft::i18n::tr(voxcraft::i18n::StrId::tuneKey), keyLabelBounds, juce::Justification::centredRight, true);
-        g.setColour(th.textMain);
-        g.drawText(keys[static_cast<size_t>(keyIdx)], keyValBounds, juce::Justification::centred);
-
-        g.setColour(th.textMuted);
-        g.drawText(voxcraft::i18n::tr(voxcraft::i18n::StrId::tuneScale), scaleLabelBounds, juce::Justification::centredRight, true);
-        g.setColour(th.textMain);
-        g.drawText(juce::String(scales[static_cast<size_t>(scaleIdx)]).toUpperCase(), scaleValBounds, juce::Justification::centred, true);
-
-        const float lufs = processor.getVocalChain().getShortTermLufs();
-        const juce::String latBadge = (modeIdx == 0 ? "LIVE " : "STUDIO ")
-            + juce::String(processor.getCurrentLatencyMs(), 1) + " ms";
-        const juce::String rightBadge = latBadge
-            + juce::String(lufs > -55.0f ? ("  |  " + juce::String(lufs, 1) + " LUFS") : "");
-        g.setColour(modeIdx == 0 ? th.amberWarn : th.accentAI);
-        g.drawText(rightBadge, hud.removeFromRight(195.0f), juce::Justification::centredRight, true);
-
-        g.setColour(th.borderLight.withAlpha(0.5f));
-        g.drawHorizontalLine(static_cast<int>(b.getY()) + 30, b.getX() + 10.0f, b.getRight() - 10.0f);
-    }
-
-    void paintOverChildren(juce::Graphics& g) override
-    {
-        const auto th = currentTheme();
-        if (tabFadeAlpha < 0.99f)
+        if (! topHudBounds.isEmpty())
         {
-            const float veil = (1.0f - tabFadeAlpha) * 0.45f;
-            g.setColour(th.bgDeep.withAlpha(veil));
-            g.fillRoundedRectangle(getLocalBounds().toFloat().withTrimmedTop(32.0f), 10.0f);
-        }
+            g.setColour(th.bgDeep.withAlpha(0.72f));
+            g.fillRoundedRectangle(topHudBounds.toFloat(), 8.0f);
+            g.setColour(th.border.withAlpha(0.6f));
+            g.drawRoundedRectangle(topHudBounds.toFloat(), 8.0f, 0.9f);
 
-        if (overlaySplashTimer > 0.0f)
-        {
-            const float alpha = std::min(1.0f, overlaySplashTimer * 1.4f);
-            auto pill = getLocalBounds().toFloat().withSizeKeepingCentre(360.0f, 54.0f);
-            g.setColour(th.bgDeep.withAlpha(0.92f * alpha));
-            g.fillRoundedRectangle(pill, 14.0f);
-            g.setColour(th.accentAI.withAlpha(0.9f * alpha));
-            g.drawRoundedRectangle(pill, 14.0f, 1.5f);
-            g.setColour(th.textMain.withAlpha(alpha));
-            g.setFont(makeFont(13.0f, true, true));
-            g.drawText(overlaySplashName.toUpperCase() + "  —  " + voxcraft::i18n::tr(voxcraft::i18n::StrId::presetLoaded),
-                       pill, juce::Justification::centred, true);
+            // Live LUFS badge inside Top HUD
+            const auto rep = processor.getVocalChain().getAutoGainReport();
+            const juce::String lufsTxt = rep.hasValidMeasurement
+                ? (juce::String(rep.rawLufs, 1) + " LUFS")
+                : ("TGT " + juce::String(static_cast<int>(std::round(processor.getPluginSettings().get().targetLufs))) + " LUFS");
+            g.setColour(rep.hasValidMeasurement ? th.accentClean.brighter(0.2f) : th.textDim);
+            g.setFont(makeFont(8.8f, true));
+            g.drawText(lufsTxt, lufsBadgeBounds, juce::Justification::centred, false);
         }
     }
 
     void resized() override
     {
         auto b = getLocalBounds();
-        auto hud = b.reduced(10, 4).removeFromTop(24);
-        backHomeBtn.setBounds(hud.removeFromLeft(74).reduced(0, 2));
-        hud.removeFromLeft(6);
+        topHudBounds = b.removeFromTop(26);
+        auto hud = topHudBounds.reduced(4, 2);
+        hudHomeBtn.setBounds(hud.removeFromLeft(78));
+        hud.removeFromLeft(5);
+        hudEngineBtn.setBounds(hud.removeFromLeft(116));
+        hud.removeFromLeft(5);
+        hudRecMuteBtn.setBounds(hud.removeFromLeft(112));
 
-        keyLabelBounds = hud.removeFromLeft(40);
-        keyPrevBtn.setBounds(hud.removeFromLeft(18).reduced(0, 2));
-        keyValBounds = hud.removeFromLeft(28);
-        keyNextBtn.setBounds(hud.removeFromLeft(18).reduced(0, 2));
-        hud.removeFromLeft(10);
+        hudSettingsBtn.setBounds(hud.removeFromRight(28));
+        hud.removeFromRight(4);
+        hudCopyAbBtn.setBounds(hud.removeFromRight(36));
+        hud.removeFromRight(3);
+        hudAbBtn.setBounds(hud.removeFromRight(62));
+        hud.removeFromRight(5);
+        lufsBadgeBounds = hud.removeFromRight(std::min(90, std::max(56, hud.getWidth())));
 
-        scaleLabelBounds = hud.removeFromLeft(50);
-        scalePrevBtn.setBounds(hud.removeFromLeft(18).reduced(0, 2));
-        scaleValBounds = hud.removeFromLeft(98);
-        scaleNextBtn.setBounds(hud.removeFromLeft(18).reduced(0, 2));
+        b.removeFromTop(4);
 
-        auto body = b.withTrimmedTop(32);
-        auto pillStrip = body.removeFromBottom(32).reduced(8, 2);
+        auto tabBar = b.removeFromBottom(30);
+        const int count = static_cast<int>(tabPills.size());
         const int gap = 4;
-        const int pw = (pillStrip.getWidth() - gap * 7) / 8;
-        for (int i = 0; i < 8; ++i)
-            tabs[static_cast<size_t>(i)]->setBounds(pillStrip.getX() + i * (pw + gap), pillStrip.getY(), pw, pillStrip.getHeight());
+        const int tw = (tabBar.getWidth() - (count - 1) * gap) / count;
+        for (int i = 0; i < count; ++i)
+            tabPills[static_cast<size_t>(i)]->setBounds(tabBar.getX() + i * (tw + gap), tabBar.getY(), tw, tabBar.getHeight());
 
-        homeAiView.setBounds(body);
-        tuneDeck.setBounds(body);
-        cleanupDeck.setBounds(body);
-        toneDeck.setBounds(body);
-        dynamicsDeck.setBounds(body);
-        spaceDeck.setBounds(body);
-        fxDeck.setBounds(body);
-        voiceAnalyzerView.setBounds(body);
+        b.removeFromBottom(5);
+
+        homeAiView.setBounds(b);
+        tuneDeck.setBounds(b);
+        cleanupDeck.setBounds(b);
+        toneDeck.setBounds(b);
+        dynamicsDeck.setBounds(b);
+        spaceDeck.setBounds(b);
+        fxDeck.setBounds(b);
+        voiceAnalyzerView.setBounds(b);
+        crtSettingsView.setBounds(b);
     }
 
 private:
-    void stepParamChoice(const char* pid, int delta, int count)
+    static juce::Colour tabAccent(int idx)
     {
-        if (auto* param = processor.getAPVTS().getParameter(pid))
+        const auto th = currentTheme();
+        switch (idx)
         {
-            const int cur = static_cast<int>(std::round(processor.getAPVTS().getRawParameterValue(pid)->load()));
-            const int nxt = (cur + delta + count) % count;
-            param->beginChangeGesture();
-            param->setValueNotifyingHost(param->convertTo0to1(static_cast<float>(nxt)));
-            param->endChangeGesture();
-            repaint();
+            case 0: return th.accentAI;
+            case 1: return th.accentTune;
+            case 2: return th.accentClean;
+            case 3: return th.accentTone;
+            case 4: return th.accentDyn;
+            case 5: return th.accentSpace;
+            case 6: return th.accentFx;
+            default: return th.amberWarn;
+        }
+    }
+
+    void refreshPowerStates()
+    {
+        static constexpr std::array<const char*, 8> powerIds {{
+            nullptr,
+            voxcraft::params::ids::tuneOn,
+            voxcraft::params::ids::cleanupOn,
+            voxcraft::params::ids::toneOn,
+            voxcraft::params::ids::dynamicsOn,
+            voxcraft::params::ids::spaceOn,
+            voxcraft::params::ids::fxOn,
+            nullptr
+        }};
+        const auto& apvts = processor.getAPVTS();
+        for (size_t i = 0; i < tabPills.size(); ++i)
+        {
+            if (powerIds[i] != nullptr)
+                tabPills[i]->setModuleEnabled(apvts.getRawParameterValue(powerIds[i])->load() >= 0.5f);
         }
     }
 
     void timerCallback() override
     {
-        toneDeck.setSampleRate(processor.getSampleRate());
-        const int animQ = processor.getPluginSettings().get().animationQuality;
+        refreshPowerStates();
+        refreshTopHudStatus();
 
-        if (tabFadeAlpha < 1.0f)
-            tabFadeAlpha = std::min(1.0f, tabFadeAlpha + 0.14f);
-
-        if (overlaySplashTimer > 0.0f)
-            overlaySplashTimer = std::max(0.0f, overlaySplashTimer - (1.0f / 24.0f));
-
-        if (activeIndex == 1)      tuneDeck.updateLiveVisuals();
-        else if (activeIndex == 2) cleanupDeck.repaint();
-        else if (activeIndex == 4) dynamicsDeck.updateLiveVisuals();
-        else if (activeIndex == 5) spaceDeck.updateLiveVisuals();
-        else if (activeIndex == 6) fxDeck.advanceAnim(animQ);
-
-        repaint(getLocalBounds().removeFromTop(32));
-        if (overlaySplashTimer > 0.0f || tabFadeAlpha < 1.0f)
-            repaint();
+        if (activeTab == 1)      tuneDeck.updateLiveVisuals();
+        else if (activeTab == 2) cleanupDeck.repaint();
+        else if (activeTab == 4) dynamicsDeck.updateLiveVisuals();
+        else if (activeTab == 5) spaceDeck.updateLiveVisuals();
+        else if (activeTab == 6) fxDeck.advanceAnim(processor.getPluginSettings().get().animationQuality);
+        else if (activeTab == 8) crtSettingsView.syncFromSettings();
     }
 
     VoxCraftAudioProcessor& processor;
-    juce::TextButton backHomeBtn, keyPrevBtn, keyNextBtn, scalePrevBtn, scaleNextBtn;
-    juce::Rectangle<int> keyLabelBounds, keyValBounds, scaleLabelBounds, scaleValBounds;
+    std::function<void()> openFullSettingsCb, onSettingsUpdatedCb;
+    std::function<void(int)> onTabChangedCb;
+    std::function<void(juce::Component&)> onControlInteractCb;
 
-    std::array<std::unique_ptr<MonitorTabPill>, 8> tabs;
-    HomeAiStageView   homeAiView;
-    TuneDeck          tuneDeck;
-    CleanupDeck       cleanupDeck;
-    ToneDeck          toneDeck;
-    DynamicsDeck      dynamicsDeck;
-    SpaceDeck         spaceDeck;
-    FxDeck            fxDeck;
+    juce::Rectangle<int> topHudBounds, lufsBadgeBounds;
+    juce::TextButton hudHomeBtn, hudEngineBtn, hudRecMuteBtn, hudAbBtn, hudCopyAbBtn, hudSettingsBtn;
+
+    HomeAiStageView homeAiView;
+    TuneDeck tuneDeck;
+    CleanupDeck cleanupDeck;
+    ToneDeck toneDeck;
+    DynamicsDeck dynamicsDeck;
+    SpaceDeck spaceDeck;
+    FxDeck fxDeck;
     VoiceAnalyzerView voiceAnalyzerView;
+    CrtQuickSettingsView crtSettingsView;
 
-    int activeIndex = 0;
-    float tabFadeAlpha = 1.0f;
-    juce::String overlaySplashName;
-    float overlaySplashTimer = 0.0f;
+    std::vector<std::unique_ptr<MonitorTabPill>> tabPills;
+    int activeTab = 0;
 };
 
 } // namespace voxcraft::ui

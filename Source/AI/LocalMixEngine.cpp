@@ -264,7 +264,7 @@ void resetToCleanTemplate(const std::function<void(const char*, float)>& setP)
     setP(pid::tuneHumanize, 48.0f);
     setP(pid::tuneFlexTune, 35.0f);
     setP(pid::tuneVibrato, 65.0f);
-    setP(pid::tuneAmount, 85.0f);
+    setP(pid::tuneAmount, 100.0f);
     setP(pid::tuneFormant, 0.0f);
     setP(pid::tuneDetune, 0.0f);
     setP(pid::tuneVoiceType, 0.0f);
@@ -309,6 +309,7 @@ void resetToCleanTemplate(const std::function<void(const char*, float)>& setP)
     setP(pid::delayFeedback, 24.0f);
     setP(pid::delayTone, -18.0f);
     setP(pid::spaceDuck, 48.0f);
+    setP(pid::delayDuck, 45.0f);
 
     setP(pid::fxOn, 0.0f);
     setP(pid::fx1Type, 0.0f);
@@ -330,7 +331,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "XXXTENTACION 2016 Raw era: aggressive FET bite, 2.4 kHz push, gritty Distortion and dry punch.",
             {
                 { pid::tuneOn, 0.0f }, { pid::tuneRetuneSpeed, 8.0f },
-                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, {pid::tuneAmount, 76.0f},
+                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 22.0f }, { pid::gateThreshold, -54.0f },
                 { pid::eqCharacter, 7.0f }, { pid::eqLowCut, 112.0f }, { pid::eqLowGain, -1.5f },
                 { pid::eqMidFreq, 2400.0f }, { pid::eqMidGain, 3.4f }, { pid::eqMidQ, 1.1f },
@@ -348,7 +349,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "XXXTENTACION 2017 ('17' era): intimate lo-fi bedroom acoustic warmth, Tube color, rolled-off highs and Vintage space.",
             {
                 { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 18.0f },
-                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, {pid::tuneAmount, 76.0f},
+                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 25.0f }, { pid::gateThreshold, -64.0f }, { pid::gateAmount, 20.0f },
                 { pid::eqCharacter, 5.0f }, { pid::eqLowCut, 78.0f }, { pid::eqHighCut, 13400.0f },
                 { pid::eqLowGain, 2.2f }, { pid::eqMidFreq, 520.0f }, { pid::eqMidGain, 0.8f }, { pid::eqHighGain, -1.0f }, { pid::eqAir, 10.0f },
@@ -367,7 +368,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "XXXTENTACION 2018 ('?' era): polished melodic emo-trap, Punch compression, Dark Hall, ducked 1/4 delay and 64% tune.",
             {
                 { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 64.0f },
-                {pid::tuneHumanize, 34.0f}, {pid::tuneFlexTune, 24.0f}, {pid::tuneVibrato, 50.0f}, {pid::tuneAmount, 90.0f},
+                {pid::tuneHumanize, 34.0f}, {pid::tuneFlexTune, 24.0f}, {pid::tuneVibrato, 50.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 34.0f }, { pid::gateThreshold, -56.0f }, { pid::gateAmount, 36.0f },
                 { pid::eqCharacter, 1.0f }, { pid::eqLowCut, 92.0f }, { pid::eqHighCut, 17800.0f },
                 { pid::eqLowGain, -0.8f }, { pid::eqMidFreq, 2850.0f }, { pid::eqMidGain, 2.0f }, { pid::eqHighGain, 2.2f }, { pid::eqAir, 26.0f },
@@ -387,7 +388,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Chris Grey dark alt-R&B: velvety Silk compression, warm tape sheen, moody Dark Hall + subtle Chorus & 1/8D echo.",
             {
                 { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 52.0f },
-                {pid::tuneHumanize, 52.0f}, {pid::tuneFlexTune, 36.0f}, {pid::tuneVibrato, 68.0f}, {pid::tuneAmount, 84.0f},
+                {pid::tuneHumanize, 52.0f}, {pid::tuneFlexTune, 36.0f}, {pid::tuneVibrato, 68.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 36.0f }, { pid::deesserFocus, 6900.0f },
                 { pid::eqCharacter, 3.0f }, { pid::eqLowCut, 84.0f }, { pid::eqHighCut, 15800.0f },
                 { pid::eqLowGain, 1.2f }, { pid::eqMidFreq, 420.0f }, { pid::eqMidGain, -1.2f }, { pid::eqHighGain, 1.5f }, { pid::eqAir, 24.0f },
@@ -405,7 +406,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Alex Warren emotional pop-anthem: warm natural body, Smooth + Glue leveling, Clear Hall and expressive pitch polish.",
             {
                 { pid::tuneScale, 1.0f }, { pid::tuneRetuneSpeed, 28.0f },
-                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, {pid::tuneAmount, 76.0f},
+                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 32.0f },
                 { pid::eqCharacter, 0.0f }, { pid::eqLowCut, 85.0f }, { pid::eqHighCut, 18800.0f },
                 { pid::eqLowGain, 0.9f }, { pid::eqMidFreq, 1800.0f }, { pid::eqMidGain, 1.4f }, { pid::eqHighGain, 2.1f }, { pid::eqAir, 28.0f },
@@ -423,7 +424,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Faouzia powerhouse pop: Clarity presence, Silk + Glue dynamic control, sparkling Bright Hall and natural vibrato-safe tuning.",
             {
                 { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 22.0f },
-                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, {pid::tuneAmount, 76.0f},
+                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 42.0f }, { pid::deesserFocus, 7200.0f },
                 { pid::eqCharacter, 2.0f }, { pid::eqLowCut, 105.0f }, { pid::eqLowGain, -1.2f },
                 { pid::eqMidFreq, 2600.0f }, { pid::eqMidGain, 1.8f }, { pid::eqHighGain, 2.5f }, { pid::eqAir, 36.0f },
@@ -443,7 +444,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Don Toliver spacey melodic trap: crisp 82% tuning, Dense + Silk compression, Dark Hall, ducked 1/4 delay & Chorus width.",
             {
                 { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 82.0f },
-                {pid::tuneHumanize, 16.0f}, {pid::tuneFlexTune, 10.0f}, {pid::tuneVibrato, 26.0f}, {pid::tuneAmount, 96.0f},
+                {pid::tuneHumanize, 16.0f}, {pid::tuneFlexTune, 10.0f}, {pid::tuneVibrato, 26.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 38.0f }, { pid::gateThreshold, -55.0f }, { pid::gateAmount, 42.0f },
                 { pid::eqCharacter, 1.0f }, { pid::eqLowCut, 96.0f }, { pid::eqLowGain, -1.2f },
                 { pid::eqMidFreq, 1900.0f }, { pid::eqMidGain, 1.6f }, { pid::eqHighGain, 2.2f }, { pid::eqAir, 30.0f },
@@ -461,7 +462,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Travis Scott psychedelic trap: hard-tune lock, aggressive FET punch, deep Dark Hall, 1/8D echo and Wobble texture.",
             {
                 { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 90.0f },
-                {pid::tuneHumanize, 16.0f}, {pid::tuneFlexTune, 10.0f}, {pid::tuneVibrato, 26.0f}, {pid::tuneAmount, 96.0f},
+                {pid::tuneHumanize, 16.0f}, {pid::tuneFlexTune, 10.0f}, {pid::tuneVibrato, 26.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 40.0f }, { pid::gateThreshold, -54.0f }, { pid::gateAmount, 45.0f },
                 { pid::eqCharacter, 7.0f }, { pid::eqLowCut, 102.0f }, { pid::eqLowGain, -1.8f },
                 { pid::eqMidFreq, 2400.0f }, { pid::eqMidGain, 2.2f }, { pid::eqHighGain, 2.4f }, { pid::eqAir, 28.0f },
@@ -479,7 +480,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Drake OVO warm dark chain: smooth body warmth, 13.8 kHz top roll-off, rich Tape saturation and filtered Chamber.",
             {
                 { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 62.0f },
-                {pid::tuneHumanize, 34.0f}, {pid::tuneFlexTune, 24.0f}, {pid::tuneVibrato, 50.0f}, {pid::tuneAmount, 90.0f},
+                {pid::tuneHumanize, 34.0f}, {pid::tuneFlexTune, 24.0f}, {pid::tuneVibrato, 50.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 36.0f },
                 { pid::eqCharacter, 3.0f }, { pid::eqLowCut, 82.0f }, { pid::eqHighCut, 13800.0f },
                 { pid::eqLowGain, 1.4f }, { pid::eqMidFreq, 1350.0f }, { pid::eqMidGain, 1.1f }, { pid::eqHighGain, -0.5f }, { pid::eqAir, 12.0f },
@@ -497,7 +498,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "The Weeknd pop-synth gloss: Uptown clarity, airy 34% sparkle, Silk/Punch control, Plate + Chorus shimmer.",
             {
                 { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 46.0f },
-                {pid::tuneHumanize, 52.0f}, {pid::tuneFlexTune, 36.0f}, {pid::tuneVibrato, 68.0f}, {pid::tuneAmount, 84.0f},
+                {pid::tuneHumanize, 52.0f}, {pid::tuneFlexTune, 36.0f}, {pid::tuneVibrato, 68.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 38.0f }, { pid::deesserFocus, 7400.0f },
                 { pid::eqCharacter, 6.0f }, { pid::eqLowCut, 95.0f }, { pid::eqLowGain, -1.0f },
                 { pid::eqMidFreq, 2400.0f }, { pid::eqMidGain, 1.4f }, { pid::eqHighGain, 2.4f }, { pid::eqAir, 34.0f },
@@ -515,7 +516,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Post Malone melodic pop-trap: natural-fast tune, Warm + Glue thickness, lush Plate and Chorus spread.",
             {
                 { pid::tuneScale, 1.0f }, { pid::tuneRetuneSpeed, 58.0f },
-                {pid::tuneHumanize, 34.0f}, {pid::tuneFlexTune, 24.0f}, {pid::tuneVibrato, 50.0f}, {pid::tuneAmount, 90.0f},
+                {pid::tuneHumanize, 34.0f}, {pid::tuneFlexTune, 24.0f}, {pid::tuneVibrato, 50.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 34.0f },
                 { pid::eqCharacter, 1.0f }, { pid::eqLowCut, 92.0f }, { pid::eqLowGain, 0.8f },
                 { pid::eqMidFreq, 1850.0f }, { pid::eqMidGain, 1.5f }, { pid::eqHighGain, 2.0f }, { pid::eqAir, 26.0f },
@@ -533,7 +534,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Frank Ocean Blonde aesthetic: organic Tube intimacy, Tape warmth, short cozy Room and ultra-natural pitch.",
             {
                 { pid::tuneRetuneSpeed, 16.0f },
-                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, {pid::tuneAmount, 76.0f},
+                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 28.0f },
                 { pid::eqCharacter, 5.0f }, { pid::eqLowCut, 76.0f }, { pid::eqHighCut, 15200.0f },
                 { pid::eqLowGain, 1.6f }, { pid::eqMidFreq, 950.0f }, { pid::eqMidGain, 0.8f }, { pid::eqHighGain, 0.8f }, { pid::eqAir, 14.0f },
@@ -550,7 +551,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Bryson Tiller TrapSoul: warm low-mid pillow, smooth high roll-off, Silk compression and moody Dark Hall.",
             {
                 { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 66.0f },
-                {pid::tuneHumanize, 34.0f}, {pid::tuneFlexTune, 24.0f}, {pid::tuneVibrato, 50.0f}, {pid::tuneAmount, 90.0f},
+                {pid::tuneHumanize, 34.0f}, {pid::tuneFlexTune, 24.0f}, {pid::tuneVibrato, 50.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 34.0f },
                 { pid::eqCharacter, 3.0f }, { pid::eqLowCut, 84.0f }, { pid::eqHighCut, 14600.0f },
                 { pid::eqLowGain, 1.5f }, { pid::eqHighGain, 0.6f }, { pid::eqAir, 16.0f },
@@ -568,7 +569,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Brent Faiyaz vintage alt-R&B: smoky Classic tone, smooth optical Glue, intimate Room and analog warmth.",
             {
                 { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 26.0f },
-                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, {pid::tuneAmount, 76.0f},
+                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 30.0f },
                 { pid::eqCharacter, 3.0f }, { pid::eqLowCut, 78.0f }, { pid::eqHighCut, 14800.0f },
                 { pid::eqLowGain, 1.8f }, { pid::eqHighGain, 0.4f }, { pid::eqAir, 12.0f },
@@ -585,7 +586,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Giveon deep baritone R&B: low-cut at 68 Hz to preserve rich chest resonance, Warm compression and velvety Plate.",
             {
                 { pid::tuneRetuneSpeed, 20.0f },
-                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, {pid::tuneAmount, 76.0f},
+                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 28.0f },
                 { pid::eqCharacter, 3.0f }, { pid::eqLowCut, 68.0f }, { pid::eqLowGain, 2.2f },
                 { pid::eqMidFreq, 2100.0f }, { pid::eqMidGain, 1.2f }, { pid::eqHighGain, 1.4f }, { pid::eqAir, 20.0f },
@@ -600,7 +601,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "PARTYNEXTDOOR moody nocturnal R&B: smooth high roll-off, rich Chorus spread, Dark Hall and 74% melodic tune.",
             {
                 { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 74.0f },
-                {pid::tuneHumanize, 34.0f}, {pid::tuneFlexTune, 24.0f}, {pid::tuneVibrato, 50.0f}, {pid::tuneAmount, 90.0f},
+                {pid::tuneHumanize, 34.0f}, {pid::tuneFlexTune, 24.0f}, {pid::tuneVibrato, 50.0f}, { pid::tuneAmount, 100.0f },
                 { pid::eqCharacter, 3.0f }, { pid::eqLowCut, 84.0f }, { pid::eqHighCut, 13200.0f },
                 { pid::eqLowGain, 1.6f }, { pid::eqHighGain, -0.6f }, { pid::eqAir, 10.0f },
                 { pid::compCharacter, 1.0f }, { pid::compAmount, 54.0f }, { pid::tapeAmount, 30.0f },
@@ -616,7 +617,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Nav clean melodic rap: tight 92% retune, crisp Clarity mids, Punch compression and focused digital reflection.",
             {
                 { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 92.0f },
-                {pid::tuneHumanize, 16.0f}, {pid::tuneFlexTune, 10.0f}, {pid::tuneVibrato, 26.0f}, {pid::tuneAmount, 96.0f},
+                {pid::tuneHumanize, 16.0f}, {pid::tuneFlexTune, 10.0f}, {pid::tuneVibrato, 26.0f}, { pid::tuneAmount, 100.0f },
                 { pid::eqCharacter, 2.0f }, { pid::eqLowCut, 108.0f }, { pid::eqLowGain, -1.6f },
                 { pid::eqMidFreq, 2500.0f }, { pid::eqMidGain, 2.0f }, { pid::eqHighGain, 2.2f }, { pid::eqAir, 24.0f },
                 { pid::compCharacter, 4.0f }, { pid::compAmount, 58.0f }, { pid::glueAmount, 30.0f },
@@ -631,7 +632,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Playboi Carti Rage/Opium: 98% hard-tune, subtle +1 Oct energy layer, FET slam and Tube Drive bite.",
             {
                 { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 98.0f },
-                {pid::tuneHumanize, 16.0f}, {pid::tuneFlexTune, 10.0f}, {pid::tuneVibrato, 26.0f}, {pid::tuneAmount, 96.0f},
+                {pid::tuneHumanize, 16.0f}, {pid::tuneFlexTune, 10.0f}, {pid::tuneVibrato, 26.0f}, { pid::tuneAmount, 100.0f },
                 { pid::tuneBendOctave, 2.0f }, { pid::tuneBendFormant, 2.0f }, { pid::tuneBendMix, 16.0f },
                 { pid::deesserAmount, 36.0f }, { pid::gateThreshold, -52.0f }, { pid::gateAmount, 46.0f },
                 { pid::eqCharacter, 7.0f }, { pid::eqLowCut, 120.0f }, { pid::eqLowGain, -2.2f },
@@ -648,7 +649,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Yeat Rage/Tonka vocal: 96% tune, subtle -1 Oct weight layer, Dense compression and crisp Tube Drive sheen.",
             {
                 { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 96.0f },
-                {pid::tuneHumanize, 16.0f}, {pid::tuneFlexTune, 10.0f}, {pid::tuneVibrato, 26.0f}, {pid::tuneAmount, 96.0f},
+                {pid::tuneHumanize, 16.0f}, {pid::tuneFlexTune, 10.0f}, {pid::tuneVibrato, 26.0f}, { pid::tuneAmount, 100.0f },
                 { pid::tuneBendOctave, 0.0f }, { pid::tuneBendFormant, -1.5f }, { pid::tuneBendMix, 14.0f },
                 { pid::eqCharacter, 1.0f }, { pid::eqLowCut, 108.0f }, { pid::eqLowGain, -1.5f },
                 { pid::eqMidFreq, 2600.0f }, { pid::eqMidGain, 2.2f }, { pid::eqHighGain, 2.5f }, { pid::eqAir, 26.0f },
@@ -665,7 +666,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Juice WRLD emo-melodic rap: forward Modern presence, 78% expressive tune, Punch comp and spacious Hall + 1/4 delay.",
             {
                 { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 78.0f },
-                {pid::tuneHumanize, 16.0f}, {pid::tuneFlexTune, 10.0f}, {pid::tuneVibrato, 26.0f}, {pid::tuneAmount, 96.0f},
+                {pid::tuneHumanize, 16.0f}, {pid::tuneFlexTune, 10.0f}, {pid::tuneVibrato, 26.0f}, { pid::tuneAmount, 100.0f },
                 { pid::eqCharacter, 1.0f }, { pid::eqLowCut, 96.0f }, { pid::eqLowGain, -1.0f },
                 { pid::eqMidFreq, 2700.0f }, { pid::eqMidGain, 2.1f }, { pid::eqHighGain, 2.4f }, { pid::eqAir, 30.0f },
                 { pid::compCharacter, 0.0f }, { pid::compAmount, 60.0f }, { pid::glueAmount, 34.0f }, { pid::exciterAmount, 22.0f },
@@ -680,7 +681,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Lil Peep emo-goth chorus stack: Analog Warmth, rich stereo Chorus + Ensemble feel, and gritty intimate mids.",
             {
                 { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 42.0f },
-                {pid::tuneHumanize, 52.0f}, {pid::tuneFlexTune, 36.0f}, {pid::tuneVibrato, 68.0f}, {pid::tuneAmount, 84.0f},
+                {pid::tuneHumanize, 52.0f}, {pid::tuneFlexTune, 36.0f}, {pid::tuneVibrato, 68.0f}, { pid::tuneAmount, 100.0f },
                 { pid::eqCharacter, 5.0f }, { pid::eqLowCut, 88.0f }, { pid::eqHighCut, 15200.0f },
                 { pid::eqLowGain, 1.0f }, { pid::eqMidFreq, 1900.0f }, { pid::eqMidGain, 1.8f }, { pid::eqHighGain, 1.0f }, { pid::eqAir, 14.0f },
                 { pid::compCharacter, 3.0f }, { pid::compAmount, 56.0f }, { pid::tapeAmount, 32.0f },
@@ -695,7 +696,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Future trap vocal: crisp low-mid cut, 88% hard-tune, Dense/FET lock and moody Dark Hall.",
             {
                 { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 88.0f },
-                {pid::tuneHumanize, 16.0f}, {pid::tuneFlexTune, 10.0f}, {pid::tuneVibrato, 26.0f}, {pid::tuneAmount, 96.0f},
+                {pid::tuneHumanize, 16.0f}, {pid::tuneFlexTune, 10.0f}, {pid::tuneVibrato, 26.0f}, { pid::tuneAmount, 100.0f },
                 { pid::eqCharacter, 4.0f }, { pid::eqLowCut, 108.0f }, { pid::eqLowGain, -1.6f },
                 { pid::eqMidFreq, 2400.0f }, { pid::eqMidGain, 2.0f }, { pid::eqHighGain, 2.1f }, { pid::eqAir, 24.0f },
                 { pid::compCharacter, 5.0f }, { pid::compAmount, 66.0f }, { pid::glueAmount, 38.0f },
@@ -710,7 +711,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Lil Baby tight Atlanta trap: 84% snappy tune, Punch + Dense control, forward 3kHz bite and Short Plate.",
             {
                 { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 84.0f },
-                {pid::tuneHumanize, 16.0f}, {pid::tuneFlexTune, 10.0f}, {pid::tuneVibrato, 26.0f}, {pid::tuneAmount, 96.0f},
+                {pid::tuneHumanize, 16.0f}, {pid::tuneFlexTune, 10.0f}, {pid::tuneVibrato, 26.0f}, { pid::tuneAmount, 100.0f },
                 { pid::eqCharacter, 2.0f }, { pid::eqLowCut, 110.0f }, { pid::eqLowGain, -1.8f },
                 { pid::eqMidFreq, 3000.0f }, { pid::eqMidGain, 2.3f }, { pid::eqHighGain, 2.4f }, { pid::eqAir, 26.0f },
                 { pid::compCharacter, 0.0f }, { pid::compAmount, 66.0f }, { pid::glueAmount, 36.0f },
@@ -725,7 +726,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Gunna smooth pocket trap: silky 82% tune, controlled 7kHz de-esser, Silk comp and velvet Room/Hall.",
             {
                 { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 82.0f },
-                {pid::tuneHumanize, 16.0f}, {pid::tuneFlexTune, 10.0f}, {pid::tuneVibrato, 26.0f}, {pid::tuneAmount, 96.0f},
+                {pid::tuneHumanize, 16.0f}, {pid::tuneFlexTune, 10.0f}, {pid::tuneVibrato, 26.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 42.0f },
                 { pid::eqCharacter, 1.0f }, { pid::eqLowCut, 96.0f }, { pid::eqLowGain, -0.8f },
                 { pid::eqHighGain, 1.8f }, { pid::eqAir, 22.0f },
@@ -740,7 +741,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "21 Savage dry menacing rap: dry Ambiance, gritty Contour mids, tight FET compression and minimal tune.",
             {
                 { pid::tuneOn, 0.0f }, { pid::tuneRetuneSpeed, 10.0f },
-                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, {pid::tuneAmount, 76.0f},
+                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, { pid::tuneAmount, 100.0f },
                 { pid::eqCharacter, 7.0f }, { pid::eqLowCut, 90.0f }, { pid::eqLowGain, 0.6f },
                 { pid::eqMidFreq, 2000.0f }, { pid::eqMidGain, 1.6f }, { pid::eqHighGain, 1.5f }, { pid::eqAir, 12.0f },
                 { pid::compCharacter, 5.0f }, { pid::compAmount, 68.0f }, { pid::glueAmount, 40.0f }, { pid::tapeAmount, 22.0f },
@@ -754,7 +755,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Kendrick Lamar surgical rap lead: crisp Clarity articulation, Punch compression, tape density and dry Room focus.",
             {
                 { pid::tuneOn, 0.0f }, { pid::tuneRetuneSpeed, 6.0f },
-                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, {pid::tuneAmount, 76.0f},
+                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 38.0f }, { pid::gateThreshold, -56.0f }, { pid::gateAmount, 40.0f },
                 { pid::eqCharacter, 2.0f }, { pid::eqLowCut, 98.0f }, { pid::eqLowGain, -1.2f },
                 { pid::eqMidFreq, 2600.0f }, { pid::eqMidGain, 2.0f }, { pid::eqHighGain, 2.1f }, { pid::eqAir, 22.0f },
@@ -784,7 +785,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Central Cee UK Drill lead: tight 105 Hz low cut, scooped 350 Hz mud, dry FET slam and snappy Ambiance.",
             {
                 { pid::tuneRetuneSpeed, 24.0f },
-                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, {pid::tuneAmount, 76.0f},
+                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 36.0f }, { pid::gateThreshold, -55.0f }, { pid::gateAmount, 42.0f },
                 { pid::eqCharacter, 4.0f }, { pid::eqLowCut, 106.0f }, { pid::eqLowGain, -1.4f },
                 { pid::eqMidFreq, 360.0f }, { pid::eqMidGain, -2.0f }, { pid::eqHighGain, 2.4f }, { pid::eqAir, 24.0f },
@@ -800,7 +801,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Justin Bieber polished pop-R&B: glossy Modern top-end, Silk control, sparkling Short Plate & stereo Widener.",
             {
                 { pid::tuneScale, 1.0f }, { pid::tuneRetuneSpeed, 52.0f },
-                {pid::tuneHumanize, 52.0f}, {pid::tuneFlexTune, 36.0f}, {pid::tuneVibrato, 68.0f}, {pid::tuneAmount, 84.0f},
+                {pid::tuneHumanize, 52.0f}, {pid::tuneFlexTune, 36.0f}, {pid::tuneVibrato, 68.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 38.0f },
                 { pid::eqCharacter, 6.0f }, { pid::eqLowCut, 94.0f }, { pid::eqHighGain, 2.5f }, { pid::eqAir, 36.0f },
                 { pid::compCharacter, 1.0f }, { pid::compAmount, 50.0f }, { pid::glueAmount, 34.0f }, { pid::exciterAmount, 22.0f },
@@ -816,7 +817,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Bruno Mars retro-pop polish: Classic EQ punch, Analog Warmth, energetic Punch compression and Plate reverb.",
             {
                 { pid::tuneRetuneSpeed, 22.0f },
-                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, {pid::tuneAmount, 76.0f},
+                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, { pid::tuneAmount, 100.0f },
                 { pid::eqCharacter, 3.0f }, { pid::eqLowCut, 86.0f }, { pid::eqLowGain, 1.0f },
                 { pid::eqMidFreq, 2200.0f }, { pid::eqMidGain, 1.8f }, { pid::eqHighGain, 2.2f }, { pid::eqAir, 26.0f },
                 { pid::compCharacter, 0.0f }, { pid::compAmount, 58.0f }, { pid::glueAmount, 36.0f }, { pid::tapeAmount, 26.0f },
@@ -831,7 +832,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Benson Boone arena pop-rock: controlled Dynamics on big belts, Clarity lift and expansive Clear Hall.",
             {
                 { pid::tuneRetuneSpeed, 26.0f },
-                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, {pid::tuneAmount, 76.0f},
+                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 36.0f },
                 { pid::eqCharacter, 2.0f }, { pid::eqLowCut, 92.0f }, { pid::eqMidFreq, 2400.0f }, { pid::eqMidGain, 1.8f },
                 { pid::eqHighGain, 2.2f }, { pid::eqAir, 30.0f },
@@ -848,7 +849,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Teddy Swims soulful grit: warm Tube EQ, rich Analog saturation, Smooth+Glue control and soulful Chamber.",
             {
                 { pid::tuneRetuneSpeed, 18.0f },
-                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, {pid::tuneAmount, 76.0f},
+                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, { pid::tuneAmount, 100.0f },
                 { pid::eqCharacter, 5.0f }, { pid::eqLowCut, 76.0f }, { pid::eqLowGain, 1.6f },
                 { pid::eqMidFreq, 1700.0f }, { pid::eqMidGain, 1.4f }, { pid::eqHighGain, 1.6f }, { pid::eqAir, 20.0f },
                 { pid::compCharacter, 3.0f }, { pid::compAmount, 54.0f }, { pid::glueAmount, 38.0f }, { pid::tapeAmount, 30.0f },
@@ -863,7 +864,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Chase Atlantic nocturnal dark-pop: atmospheric Dark Hall, 1/4 echo, Chorus + Wobble texture and 68% tune.",
             {
                 { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 68.0f },
-                {pid::tuneHumanize, 34.0f}, {pid::tuneFlexTune, 24.0f}, {pid::tuneVibrato, 50.0f}, {pid::tuneAmount, 90.0f},
+                {pid::tuneHumanize, 34.0f}, {pid::tuneFlexTune, 24.0f}, {pid::tuneVibrato, 50.0f}, { pid::tuneAmount, 100.0f },
                 { pid::eqCharacter, 1.0f }, { pid::eqLowCut, 94.0f }, { pid::eqHighCut, 16200.0f },
                 { pid::eqHighGain, 1.6f }, { pid::eqAir, 24.0f },
                 { pid::compCharacter, 4.0f }, { pid::compAmount, 56.0f }, { pid::tapeAmount, 24.0f },
@@ -879,7 +880,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Joji lo-fi melancholic R&B: warm Tube tone, 14.2 kHz soft top, dreamy Vintage/Infinite space and Lo-Fi Tape sheen.",
             {
                 { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 30.0f },
-                {pid::tuneHumanize, 52.0f}, {pid::tuneFlexTune, 36.0f}, {pid::tuneVibrato, 68.0f}, {pid::tuneAmount, 84.0f},
+                {pid::tuneHumanize, 52.0f}, {pid::tuneFlexTune, 36.0f}, {pid::tuneVibrato, 68.0f}, { pid::tuneAmount, 100.0f },
                 { pid::eqCharacter, 5.0f }, { pid::eqLowCut, 80.0f }, { pid::eqHighCut, 14200.0f },
                 { pid::eqLowGain, 1.6f }, { pid::eqHighGain, 0.2f }, { pid::eqAir, 14.0f },
                 { pid::compCharacter, 2.0f }, { pid::compAmount, 44.0f }, { pid::glueAmount, 30.0f }, { pid::tapeAmount, 34.0f },
@@ -894,7 +895,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "d4vd bedroom indie-soul: natural expressive tune, cozy low-mids, Vintage reverb and soft Tape polish.",
             {
                 { pid::tuneRetuneSpeed, 34.0f },
-                {pid::tuneHumanize, 52.0f}, {pid::tuneFlexTune, 36.0f}, {pid::tuneVibrato, 68.0f}, {pid::tuneAmount, 84.0f},
+                {pid::tuneHumanize, 52.0f}, {pid::tuneFlexTune, 36.0f}, {pid::tuneVibrato, 68.0f}, { pid::tuneAmount, 100.0f },
                 { pid::eqCharacter, 0.0f }, { pid::eqLowCut, 82.0f }, { pid::eqHighCut, 15600.0f },
                 { pid::eqLowGain, 1.2f }, { pid::eqHighGain, 1.2f }, { pid::eqAir, 18.0f },
                 { pid::compCharacter, 2.0f }, { pid::compAmount, 46.0f }, { pid::tapeAmount, 26.0f },
@@ -908,7 +909,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Bad Bunny Latin urbano: firm low-mid punch, 72% melodic tune, Short Plate and snappy 1/8 rhythmic delay.",
             {
                 { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 72.0f },
-                {pid::tuneHumanize, 34.0f}, {pid::tuneFlexTune, 24.0f}, {pid::tuneVibrato, 50.0f}, {pid::tuneAmount, 90.0f},
+                {pid::tuneHumanize, 34.0f}, {pid::tuneFlexTune, 24.0f}, {pid::tuneVibrato, 50.0f}, { pid::tuneAmount, 100.0f },
                 { pid::eqCharacter, 1.0f }, { pid::eqLowCut, 84.0f }, { pid::eqLowGain, 0.8f },
                 { pid::eqMidFreq, 2300.0f }, { pid::eqMidGain, 1.8f }, { pid::eqHighGain, 2.2f }, { pid::eqAir, 24.0f },
                 { pid::compCharacter, 0.0f }, { pid::compAmount, 62.0f }, { pid::glueAmount, 34.0f },
@@ -923,7 +924,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Burna Boy Afrobeats: warm rhythmic bounce, 65% tune, Silk compression, Chamber reverb and 1/4D groove delay.",
             {
                 { pid::tuneRetuneSpeed, 65.0f },
-                {pid::tuneHumanize, 34.0f}, {pid::tuneFlexTune, 24.0f}, {pid::tuneVibrato, 50.0f}, {pid::tuneAmount, 90.0f},
+                {pid::tuneHumanize, 34.0f}, {pid::tuneFlexTune, 24.0f}, {pid::tuneVibrato, 50.0f}, { pid::tuneAmount, 100.0f },
                 { pid::eqCharacter, 3.0f }, { pid::eqLowCut, 82.0f }, { pid::eqLowGain, 1.0f },
                 { pid::eqHighGain, 1.8f }, { pid::eqAir, 24.0f },
                 { pid::compCharacter, 1.0f }, { pid::compAmount, 54.0f }, { pid::tapeAmount, 22.0f },
@@ -938,7 +939,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Sleep Token atmospheric alt-metal: deep -1 Oct sub-layer, rich Tube warmth and colossal Arena/Dark Hall reverb.",
             {
                 { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 40.0f },
-                {pid::tuneHumanize, 52.0f}, {pid::tuneFlexTune, 36.0f}, {pid::tuneVibrato, 68.0f}, {pid::tuneAmount, 84.0f},
+                {pid::tuneHumanize, 52.0f}, {pid::tuneFlexTune, 36.0f}, {pid::tuneVibrato, 68.0f}, { pid::tuneAmount, 100.0f },
                 { pid::tuneBendOctave, 0.0f }, { pid::tuneBendFormant, -2.0f }, { pid::tuneBendMix, 15.0f },
                 { pid::eqCharacter, 5.0f }, { pid::eqLowCut, 78.0f }, { pid::eqLowGain, 1.5f },
                 { pid::eqHighGain, 1.8f }, { pid::eqAir, 24.0f },
@@ -969,7 +970,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Natural Acoustic Folk: organic Natural EQ, gentle Smooth compression, warm Tape sheen and transparent 16% tuning.",
             {
                 { pid::tuneRetuneSpeed, 16.0f },
-                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, {pid::tuneAmount, 76.0f},
+                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 26.0f },
                 { pid::eqCharacter, 0.0f }, { pid::eqLowCut, 78.0f }, { pid::eqLowGain, 1.2f },
                 { pid::eqHighGain, 1.5f }, { pid::eqAir, 20.0f },
@@ -984,7 +985,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Kanye West / Kid Cudi: iconic 808s emotive 86% tune, warm Tape weight, Dense vocal lock and wide atmospheric Plate.",
             {
                 { pid::tuneRetuneSpeed, 86.0f },
-                {pid::tuneHumanize, 16.0f}, {pid::tuneFlexTune, 10.0f}, {pid::tuneVibrato, 26.0f}, {pid::tuneAmount, 96.0f},
+                {pid::tuneHumanize, 16.0f}, {pid::tuneFlexTune, 10.0f}, {pid::tuneVibrato, 26.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 34.0f },
                 { pid::eqCharacter, 0.0f }, { pid::eqLowCut, 88.0f }, { pid::eqLowGain, 1.5f },
                 { pid::eqHighGain, 2.0f }, { pid::eqAir, 24.0f },
@@ -1000,7 +1001,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Lil Uzi Vert / Swae Lee: hyper-melodic 92% retune, bright Modern high shelf, clean 112 Hz cut and lush space.",
             {
                 { pid::tuneRetuneSpeed, 92.0f },
-                {pid::tuneHumanize, 16.0f}, {pid::tuneFlexTune, 10.0f}, {pid::tuneVibrato, 26.0f}, {pid::tuneAmount, 96.0f},
+                {pid::tuneHumanize, 16.0f}, {pid::tuneFlexTune, 10.0f}, {pid::tuneVibrato, 26.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 44.0f },
                 { pid::eqCharacter, 6.0f }, { pid::eqLowCut, 112.0f }, { pid::eqLowGain, -1.2f },
                 { pid::eqHighGain, 3.2f }, { pid::eqAir, 38.0f },
@@ -1016,7 +1017,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Rod Wave / Polo G: rich pain-trap chest weight, soulful 74% retune, Smooth dynamics and expressive Plate tail.",
             {
                 { pid::tuneRetuneSpeed, 74.0f },
-                {pid::tuneHumanize, 34.0f}, {pid::tuneFlexTune, 24.0f}, {pid::tuneVibrato, 50.0f}, {pid::tuneAmount, 90.0f},
+                {pid::tuneHumanize, 34.0f}, {pid::tuneFlexTune, 24.0f}, {pid::tuneVibrato, 50.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 36.0f },
                 { pid::eqCharacter, 0.0f }, { pid::eqLowCut, 84.0f }, { pid::eqLowGain, 1.6f },
                 { pid::eqHighGain, 2.2f }, { pid::eqAir, 26.0f },
@@ -1031,7 +1032,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Pop Smoke / Drill: heavy baritone chest presence, 72 Hz low cut, gritty Tape saturation and tight Dense punch.",
             {
                 { pid::tuneRetuneSpeed, 62.0f },
-                {pid::tuneHumanize, 34.0f}, {pid::tuneFlexTune, 24.0f}, {pid::tuneVibrato, 50.0f}, {pid::tuneAmount, 90.0f},
+                {pid::tuneHumanize, 34.0f}, {pid::tuneFlexTune, 24.0f}, {pid::tuneVibrato, 50.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 34.0f },
                 { pid::eqCharacter, 6.0f }, { pid::eqLowCut, 72.0f }, { pid::eqLowGain, 2.4f },
                 { pid::eqHighGain, 2.4f }, { pid::eqAir, 18.0f },
@@ -1046,7 +1047,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "J. Cole / Boom-Bap: dry upfront lyrical clarity, minimal 12% tune, natural warmth and subtle studio Room.",
             {
                 { pid::tuneRetuneSpeed, 12.0f },
-                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, {pid::tuneAmount, 76.0f},
+                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 32.0f },
                 { pid::eqCharacter, 0.0f }, { pid::eqLowCut, 86.0f }, { pid::eqLowGain, 0.8f },
                 { pid::eqHighGain, 2.0f }, { pid::eqAir, 18.0f },
@@ -1061,7 +1062,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "JVKE / Sombr: silky cinematic Alt-Pop, 38% Studio pitch, airy high sheen and lush glowing Plate reverb.",
             {
                 { pid::tuneRetuneSpeed, 38.0f },
-                {pid::tuneHumanize, 52.0f}, {pid::tuneFlexTune, 36.0f}, {pid::tuneVibrato, 68.0f}, {pid::tuneAmount, 84.0f},
+                {pid::tuneHumanize, 52.0f}, {pid::tuneFlexTune, 36.0f}, {pid::tuneVibrato, 68.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 35.0f },
                 { pid::eqCharacter, 6.0f }, { pid::eqLowCut, 96.0f }, { pid::eqLowGain, 0.4f },
                 { pid::eqHighGain, 2.6f }, { pid::eqAir, 36.0f },
@@ -1076,7 +1077,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Coldplay / Chris Martin: anthemic open mids, subtle 22% Studio tune, warm Tape sheen and wide stadium Plate.",
             {
                 { pid::tuneRetuneSpeed, 22.0f },
-                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, {pid::tuneAmount, 76.0f},
+                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 30.0f },
                 { pid::eqCharacter, 0.0f }, { pid::eqLowCut, 88.0f }, { pid::eqLowGain, 0.9f },
                 { pid::eqHighGain, 2.1f }, { pid::eqAir, 28.0f },
@@ -1091,7 +1092,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Bring Me The Horizon: aggressive modern rock bite, Dense vocal clamp, Tape grit and tight controlled space.",
             {
                 { pid::tuneRetuneSpeed, 48.0f },
-                {pid::tuneHumanize, 52.0f}, {pid::tuneFlexTune, 36.0f}, {pid::tuneVibrato, 68.0f}, {pid::tuneAmount, 84.0f},
+                {pid::tuneHumanize, 52.0f}, {pid::tuneFlexTune, 36.0f}, {pid::tuneVibrato, 68.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 38.0f },
                 { pid::eqCharacter, 6.0f }, { pid::eqLowCut, 108.0f }, { pid::eqLowGain, -1.0f },
                 { pid::eqHighGain, 3.4f }, { pid::eqAir, 32.0f },
@@ -1106,7 +1107,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Rauw Alejandro / Feid: crisp Urbano Latino polish, 78% tune, clean 106 Hz low cut, airy sheen and tight Plate.",
             {
                 { pid::tuneRetuneSpeed, 78.0f },
-                {pid::tuneHumanize, 16.0f}, {pid::tuneFlexTune, 10.0f}, {pid::tuneVibrato, 26.0f}, {pid::tuneAmount, 96.0f},
+                {pid::tuneHumanize, 16.0f}, {pid::tuneFlexTune, 10.0f}, {pid::tuneVibrato, 26.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 42.0f },
                 { pid::eqCharacter, 6.0f }, { pid::eqLowCut, 106.0f }, { pid::eqLowGain, -0.6f },
                 { pid::eqHighGain, 2.8f }, { pid::eqAir, 36.0f },
@@ -1124,7 +1125,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "SZA velvety R&B lead: warm Classic low-mids, de-essed silky air, Silk comp, Chamber reverb & subtle Chorus.",
             {
                 { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 38.0f },
-                {pid::tuneHumanize, 52.0f}, {pid::tuneFlexTune, 36.0f}, {pid::tuneVibrato, 68.0f}, {pid::tuneAmount, 84.0f},
+                {pid::tuneHumanize, 52.0f}, {pid::tuneFlexTune, 36.0f}, {pid::tuneVibrato, 68.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 42.0f }, { pid::deesserFocus, 7100.0f },
                 { pid::eqCharacter, 3.0f }, { pid::eqLowCut, 90.0f }, { pid::eqHighCut, 16800.0f },
                 { pid::eqLowGain, 0.8f }, { pid::eqHighGain, 1.8f }, { pid::eqAir, 28.0f },
@@ -1141,7 +1142,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Billie Eilish intimate close-mic: whisper-ready warmth, gentle Smooth leveling, 12% natural tune and cozy Ambiance.",
             {
                 { pid::tuneRetuneSpeed, 12.0f },
-                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, {pid::tuneAmount, 76.0f},
+                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 34.0f }, { pid::gateThreshold, -66.0f }, { pid::gateAmount, 18.0f },
                 { pid::eqCharacter, 5.0f }, { pid::eqLowCut, 72.0f }, { pid::eqLowGain, 2.0f },
                 { pid::eqMidFreq, 420.0f }, { pid::eqMidGain, -1.2f }, { pid::eqHighGain, 1.4f }, { pid::eqAir, 28.0f },
@@ -1157,7 +1158,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Ariana Grande glossy pop: bright Uptown sheen, silky 38% Air, controlled sibilance, Short Plate & pop Widener.",
             {
                 { pid::tuneScale, 1.0f }, { pid::tuneRetuneSpeed, 34.0f },
-                {pid::tuneHumanize, 52.0f}, {pid::tuneFlexTune, 36.0f}, {pid::tuneVibrato, 68.0f}, {pid::tuneAmount, 84.0f},
+                {pid::tuneHumanize, 52.0f}, {pid::tuneFlexTune, 36.0f}, {pid::tuneVibrato, 68.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 46.0f }, { pid::deesserFocus, 7400.0f },
                 { pid::eqCharacter, 6.0f }, { pid::eqLowCut, 108.0f }, { pid::eqLowGain, -1.5f },
                 { pid::eqHighGain, 2.6f }, { pid::eqAir, 38.0f },
@@ -1174,7 +1175,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Dua Lipa nu-disco pop: punchy Modern forward lead, firm Punch+Glue dynamics and glossy Digital reverb.",
             {
                 { pid::tuneRetuneSpeed, 32.0f },
-                {pid::tuneHumanize, 52.0f}, {pid::tuneFlexTune, 36.0f}, {pid::tuneVibrato, 68.0f}, {pid::tuneAmount, 84.0f},
+                {pid::tuneHumanize, 52.0f}, {pid::tuneFlexTune, 36.0f}, {pid::tuneVibrato, 68.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 40.0f },
                 { pid::eqCharacter, 1.0f }, { pid::eqLowCut, 98.0f }, { pid::eqMidFreq, 2400.0f }, { pid::eqMidGain, 1.6f },
                 { pid::eqHighGain, 2.4f }, { pid::eqAir, 30.0f },
@@ -1190,7 +1191,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Taylor Swift radio-ready pop: balanced Clarity storytelling vocal, Smooth+Glue control and glossy Plate.",
             {
                 { pid::tuneRetuneSpeed, 24.0f },
-                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, {pid::tuneAmount, 76.0f},
+                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 36.0f },
                 { pid::eqCharacter, 2.0f }, { pid::eqLowCut, 94.0f }, { pid::eqHighGain, 2.0f }, { pid::eqAir, 26.0f },
                 { pid::compCharacter, 2.0f }, { pid::compAmount, 48.0f }, { pid::glueAmount, 36.0f }, { pid::tapeAmount, 18.0f },
@@ -1205,7 +1206,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Adele timeless ballad vocal: rich Classic chest warmth, transparent Smooth leveling and lush Clear Hall.",
             {
                 { pid::tuneRetuneSpeed, 10.0f },
-                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, {pid::tuneAmount, 76.0f},
+                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 32.0f },
                 { pid::eqCharacter, 3.0f }, { pid::eqLowCut, 78.0f }, { pid::eqLowGain, 1.4f },
                 { pid::eqHighGain, 1.5f }, { pid::eqAir, 22.0f },
@@ -1220,7 +1221,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Lana Del Rey vintage noir: smoky Tube tone, warm Tape saturation, dreamy Vintage reverb & subtle Lo-Fi warmth.",
             {
                 { pid::tuneRetuneSpeed, 18.0f },
-                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, {pid::tuneAmount, 76.0f},
+                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, { pid::tuneAmount, 100.0f },
                 { pid::eqCharacter, 5.0f }, { pid::eqLowCut, 82.0f }, { pid::eqHighCut, 14600.0f },
                 { pid::eqLowGain, 1.5f }, { pid::eqHighGain, 0.8f }, { pid::eqAir, 18.0f },
                 { pid::compCharacter, 3.0f }, { pid::compAmount, 46.0f }, { pid::tapeAmount, 34.0f },
@@ -1235,7 +1236,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Rihanna / Beyonce powerhouse pop-R&B: big Punch+Glue forward presence, sparkling Plate and 1/4 echo.",
             {
                 { pid::tuneRetuneSpeed, 26.0f },
-                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, {pid::tuneAmount, 76.0f},
+                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 38.0f },
                 { pid::eqCharacter, 6.0f }, { pid::eqLowCut, 92.0f }, { pid::eqMidFreq, 2400.0f }, { pid::eqMidGain, 1.6f },
                 { pid::eqHighGain, 2.4f }, { pid::eqAir, 32.0f },
@@ -1252,7 +1253,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Olivia Rodrigo / Paramore alt-pop rock: punchy Contour mids, energetic Drive edge and crisp Short Plate.",
             {
                 { pid::tuneRetuneSpeed, 22.0f },
-                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, {pid::tuneAmount, 76.0f},
+                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 36.0f },
                 { pid::eqCharacter, 7.0f }, { pid::eqLowCut, 98.0f }, { pid::eqMidFreq, 2500.0f }, { pid::eqMidGain, 2.0f },
                 { pid::eqHighGain, 2.2f }, { pid::eqAir, 26.0f },
@@ -1268,7 +1269,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Sabrina Carpenter / Tate McRae modern pop: silky Uptown air, Silk compression, crisp Short Plate and Widener.",
             {
                 { pid::tuneRetuneSpeed, 38.0f },
-                {pid::tuneHumanize, 52.0f}, {pid::tuneFlexTune, 36.0f}, {pid::tuneVibrato, 68.0f}, {pid::tuneAmount, 84.0f},
+                {pid::tuneHumanize, 52.0f}, {pid::tuneFlexTune, 36.0f}, {pid::tuneVibrato, 68.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 42.0f }, { pid::deesserFocus, 7300.0f },
                 { pid::eqCharacter, 6.0f }, { pid::eqLowCut, 104.0f }, { pid::eqLowGain, -1.2f },
                 { pid::eqHighGain, 2.4f }, { pid::eqAir, 34.0f },
@@ -1285,7 +1286,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Isabel LaRosa / Alt Dark-Pop: breathy whisper clarity, dreamy Chorus width and deep Dark Hall.",
             {
                 { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 45.0f },
-                {pid::tuneHumanize, 52.0f}, {pid::tuneFlexTune, 36.0f}, {pid::tuneVibrato, 68.0f}, {pid::tuneAmount, 84.0f},
+                {pid::tuneHumanize, 52.0f}, {pid::tuneFlexTune, 36.0f}, {pid::tuneVibrato, 68.0f}, { pid::tuneAmount, 100.0f },
                 { pid::eqCharacter, 3.0f }, { pid::eqLowCut, 92.0f }, { pid::eqHighCut, 16000.0f },
                 { pid::eqHighGain, 1.6f }, { pid::eqAir, 26.0f },
                 { pid::compCharacter, 1.0f }, { pid::compAmount, 50.0f }, { pid::tapeAmount, 24.0f },
@@ -1300,7 +1301,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Doja Cat / Female Rap: tight 115 Hz low cut, snappy FET compression, crisp 3.2 kHz bite and dry Plate.",
             {
                 { pid::tuneRetuneSpeed, 52.0f },
-                {pid::tuneHumanize, 52.0f}, {pid::tuneFlexTune, 36.0f}, {pid::tuneVibrato, 68.0f}, {pid::tuneAmount, 84.0f},
+                {pid::tuneHumanize, 52.0f}, {pid::tuneFlexTune, 36.0f}, {pid::tuneVibrato, 68.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 42.0f },
                 { pid::eqCharacter, 1.0f }, { pid::eqLowCut, 114.0f }, { pid::eqLowGain, -1.6f },
                 { pid::eqMidFreq, 3200.0f }, { pid::eqMidGain, 2.2f }, { pid::eqHighGain, 2.3f }, { pid::eqAir, 28.0f },
@@ -1316,7 +1317,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Rosalia / Karol G Latin pop: bright forward presence, rhythmic Punch+Glue, clean Short Plate & 1/8 groove echo.",
             {
                 { pid::tuneRetuneSpeed, 56.0f },
-                {pid::tuneHumanize, 34.0f}, {pid::tuneFlexTune, 24.0f}, {pid::tuneVibrato, 50.0f}, {pid::tuneAmount, 90.0f},
+                {pid::tuneHumanize, 34.0f}, {pid::tuneFlexTune, 24.0f}, {pid::tuneVibrato, 50.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 40.0f },
                 { pid::eqCharacter, 6.0f }, { pid::eqLowCut, 102.0f }, { pid::eqMidFreq, 2500.0f }, { pid::eqMidGain, 1.8f },
                 { pid::eqHighGain, 2.2f }, { pid::eqAir, 32.0f },
@@ -1333,7 +1334,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Neo-Soul / Vintage Soul: rich Tube body, warm Tape sheen, soulful Chamber/Vintage space and natural 14% pitch.",
             {
                 { pid::tuneRetuneSpeed, 16.0f },
-                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, {pid::tuneAmount, 76.0f},
+                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, { pid::tuneAmount, 100.0f },
                 { pid::eqCharacter, 5.0f }, { pid::eqLowCut, 82.0f }, { pid::eqHighCut, 15200.0f },
                 { pid::eqLowGain, 1.5f }, { pid::eqHighGain, 1.0f }, { pid::eqAir, 18.0f },
                 { pid::compCharacter, 3.0f }, { pid::compAmount, 48.0f }, { pid::glueAmount, 34.0f }, { pid::tapeAmount, 32.0f },
@@ -1348,7 +1349,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Charli XCX / Hyperpop: bright crisp digital bite, 90% hyper-tune, Dense lock and tight Short Plate.",
             {
                 { pid::tuneRetuneSpeed, 90.0f },
-                {pid::tuneHumanize, 16.0f}, {pid::tuneFlexTune, 10.0f}, {pid::tuneVibrato, 26.0f}, {pid::tuneAmount, 96.0f},
+                {pid::tuneHumanize, 16.0f}, {pid::tuneFlexTune, 10.0f}, {pid::tuneVibrato, 26.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 42.0f },
                 { pid::eqCharacter, 6.0f }, { pid::eqLowCut, 118.0f }, { pid::eqLowGain, -1.8f },
                 { pid::eqHighGain, 3.0f }, { pid::eqAir, 40.0f },
@@ -1364,7 +1365,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Gracie Abrams: intimate close-mic whisper pop, gentle 20% Studio tune, warm Tape air and delicate acoustic Room.",
             {
                 { pid::tuneRetuneSpeed, 20.0f },
-                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, {pid::tuneAmount, 76.0f},
+                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 36.0f },
                 { pid::eqCharacter, 0.0f }, { pid::eqLowCut, 92.0f }, { pid::eqLowGain, 0.9f },
                 { pid::eqHighGain, 2.2f }, { pid::eqAir, 32.0f },
@@ -1379,7 +1380,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Lady Gaga / Miley Cyrus: powerhouse belt authority, warm Tape saturation, forward punchy mids and stadium Plate.",
             {
                 { pid::tuneRetuneSpeed, 30.0f },
-                {pid::tuneHumanize, 52.0f}, {pid::tuneFlexTune, 36.0f}, {pid::tuneVibrato, 68.0f}, {pid::tuneAmount, 84.0f},
+                {pid::tuneHumanize, 52.0f}, {pid::tuneFlexTune, 36.0f}, {pid::tuneVibrato, 68.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 38.0f },
                 { pid::eqCharacter, 0.0f }, { pid::eqLowCut, 96.0f }, { pid::eqLowGain, 0.8f },
                 { pid::eqHighGain, 2.6f }, { pid::eqAir, 30.0f },
@@ -1396,7 +1397,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Slow J Lusophone alt-soul: organic Classic warmth, subtle 24% natural tune, rich Tape and cozy Chamber.",
             {
                 { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 24.0f },
-                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, {pid::tuneAmount, 76.0f},
+                {pid::tuneHumanize, 68.0f}, {pid::tuneFlexTune, 52.0f}, {pid::tuneVibrato, 84.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 32.0f },
                 { pid::eqCharacter, 3.0f }, { pid::eqLowCut, 82.0f }, { pid::eqHighCut, 16200.0f },
                 { pid::eqLowGain, 1.3f }, { pid::eqMidFreq, 1800.0f }, { pid::eqMidGain, 1.1f }, { pid::eqHighGain, 1.4f }, { pid::eqAir, 22.0f },
@@ -1412,7 +1413,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Plutonio PT melodic trap/R&B: 76% melodic tune, modern clarity, Punch+Glue lock and clean Dark Hall.",
             {
                 { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 76.0f },
-                {pid::tuneHumanize, 34.0f}, {pid::tuneFlexTune, 24.0f}, {pid::tuneVibrato, 50.0f}, {pid::tuneAmount, 90.0f},
+                {pid::tuneHumanize, 34.0f}, {pid::tuneFlexTune, 24.0f}, {pid::tuneVibrato, 50.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 38.0f },
                 { pid::eqCharacter, 1.0f }, { pid::eqLowCut, 94.0f }, { pid::eqLowGain, -0.8f },
                 { pid::eqMidFreq, 2400.0f }, { pid::eqMidGain, 1.8f }, { pid::eqHighGain, 2.2f }, { pid::eqAir, 26.0f },
@@ -1428,7 +1429,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Modern Portuguese Hip-Hop: clean 102 Hz low cut, punchy FET compression and tight Short Plate.",
             {
                 { pid::tuneRetuneSpeed, 58.0f },
-                {pid::tuneHumanize, 34.0f}, {pid::tuneFlexTune, 24.0f}, {pid::tuneVibrato, 50.0f}, {pid::tuneAmount, 90.0f},
+                {pid::tuneHumanize, 34.0f}, {pid::tuneFlexTune, 24.0f}, {pid::tuneVibrato, 50.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 38.0f },
                 { pid::eqCharacter, 2.0f }, { pid::eqLowCut, 102.0f }, { pid::eqLowGain, -1.2f },
                 { pid::eqMidFreq, 2600.0f }, { pid::eqMidGain, 1.9f }, { pid::eqHighGain, 2.0f }, { pid::eqAir, 22.0f },
@@ -1444,7 +1445,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Brazilian Trap (Matue / Veigh): 86% melodic tune, modern glossy air, spacious Dark Hall & ducked 1/4 echo.",
             {
                 { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 86.0f },
-                {pid::tuneHumanize, 16.0f}, {pid::tuneFlexTune, 10.0f}, {pid::tuneVibrato, 26.0f}, {pid::tuneAmount, 96.0f},
+                {pid::tuneHumanize, 16.0f}, {pid::tuneFlexTune, 10.0f}, {pid::tuneVibrato, 26.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 40.0f },
                 { pid::eqCharacter, 1.0f }, { pid::eqLowCut, 98.0f }, { pid::eqLowGain, -1.2f },
                 { pid::eqHighGain, 2.4f }, { pid::eqAir, 32.0f },
@@ -1461,7 +1462,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Commercial PT/BR Pop lead: silky Uptown shine, Silk+Glue polish, clean Short Plate & stereo Widener.",
             {
                 { pid::tuneRetuneSpeed, 34.0f },
-                {pid::tuneHumanize, 52.0f}, {pid::tuneFlexTune, 36.0f}, {pid::tuneVibrato, 68.0f}, {pid::tuneAmount, 84.0f},
+                {pid::tuneHumanize, 52.0f}, {pid::tuneFlexTune, 36.0f}, {pid::tuneVibrato, 68.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 40.0f },
                 { pid::eqCharacter, 6.0f }, { pid::eqLowCut, 96.0f }, { pid::eqHighGain, 2.4f }, { pid::eqAir, 34.0f },
                 { pid::compCharacter, 1.0f }, { pid::compAmount, 54.0f }, { pid::glueAmount, 36.0f },
@@ -1479,7 +1480,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Background Vocals (BGV) bed: mid-scooped at 1.8 kHz so lead shines in front, Silk glue, wide Chamber & Chorus.",
             {
                 { pid::tuneRetuneSpeed, 55.0f },
-                {pid::tuneHumanize, 34.0f}, {pid::tuneFlexTune, 24.0f}, {pid::tuneVibrato, 50.0f}, {pid::tuneAmount, 90.0f},
+                {pid::tuneHumanize, 34.0f}, {pid::tuneFlexTune, 24.0f}, {pid::tuneVibrato, 50.0f}, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 46.0f },
                 { pid::eqCharacter, 4.0f }, { pid::eqLowCut, 135.0f }, { pid::eqHighCut, 14500.0f },
                 { pid::eqLowGain, -1.5f }, { pid::eqMidFreq, 1800.0f }, { pid::eqMidGain, -3.2f }, { pid::eqMidQ, 0.9f },
@@ -1498,7 +1499,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "High Harmony (+1 Oct): clean octave-above layer blended cleanly behind lead with Chorus and soft Plate.",
             {
                 { pid::tuneRetuneSpeed, 62.0f },
-                {pid::tuneHumanize, 34.0f}, {pid::tuneFlexTune, 24.0f}, {pid::tuneVibrato, 50.0f}, {pid::tuneAmount, 90.0f},
+                {pid::tuneHumanize, 34.0f}, {pid::tuneFlexTune, 24.0f}, {pid::tuneVibrato, 50.0f}, { pid::tuneAmount, 100.0f },
                 { pid::tuneBendOctave, 2.0f }, { pid::tuneBendFormant, 0.0f }, { pid::tuneBendMix, 42.0f },
                 { pid::deesserAmount, 44.0f },
                 { pid::eqCharacter, 4.0f }, { pid::eqLowCut, 145.0f }, { pid::eqMidFreq, 1900.0f }, { pid::eqMidGain, -2.5f },
@@ -1515,7 +1516,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Deep Harmony Layer (-1 Oct): thick sub-octave vocal support with clean formants and lush Chamber.",
             {
                 { pid::tuneRetuneSpeed, 60.0f },
-                {pid::tuneHumanize, 34.0f}, {pid::tuneFlexTune, 24.0f}, {pid::tuneVibrato, 50.0f}, {pid::tuneAmount, 90.0f},
+                {pid::tuneHumanize, 34.0f}, {pid::tuneFlexTune, 24.0f}, {pid::tuneVibrato, 50.0f}, { pid::tuneAmount, 100.0f },
                 { pid::tuneBendOctave, 0.0f }, { pid::tuneBendFormant, -1.5f }, { pid::tuneBendMix, 38.0f },
                 { pid::deesserAmount, 38.0f },
                 { pid::eqCharacter, 3.0f }, { pid::eqLowCut, 92.0f }, { pid::eqMidFreq, 1800.0f }, { pid::eqMidGain, -2.4f },
@@ -1532,7 +1533,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Trap Ad-Lib Cavern: filtered vocal band, wide Widener, Dark Hall & bouncing 1/4 echo repeats.",
             {
                 { pid::tuneRetuneSpeed, 84.0f },
-                {pid::tuneHumanize, 16.0f}, {pid::tuneFlexTune, 10.0f}, {pid::tuneVibrato, 26.0f}, {pid::tuneAmount, 96.0f},
+                {pid::tuneHumanize, 16.0f}, {pid::tuneFlexTune, 10.0f}, {pid::tuneVibrato, 26.0f}, { pid::tuneAmount, 100.0f },
                 { pid::eqCharacter, 4.0f }, { pid::eqLowCut, 180.0f }, { pid::eqHighCut, 12000.0f },
                 { pid::eqMidFreq, 2000.0f }, { pid::eqMidGain, 1.6f }, { pid::eqAir, 12.0f },
                 { pid::compCharacter, 4.0f }, { pid::compAmount, 62.0f },
@@ -1547,7 +1548,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Cadeia JVKE Golden Hour: EQ Clarity brilhante (+34% ar), Sparkle reverb cintilante, shimmer +1 Oct suave, delay 1/4 pontuado e Silk/Punch limpo.",
             "JVKE Golden Hour chain: luminous Clarity EQ, 34% Air, shimmering Sparkle reverb, subtle +1 Oct shimmer layer, dotted 1/4 delay & Silk sheen.",
             {
-                { pid::tuneScale, 1.0f }, { pid::tuneRetuneSpeed, 38.0f }, { pid::tuneHumanize, 52.0f }, { pid::tuneFlexTune, 34.0f }, { pid::tuneVibrato, 70.0f }, { pid::tuneAmount, 86.0f },
+                { pid::tuneScale, 1.0f }, { pid::tuneRetuneSpeed, 38.0f }, { pid::tuneHumanize, 52.0f }, { pid::tuneFlexTune, 34.0f }, { pid::tuneVibrato, 70.0f }, { pid::tuneAmount, 100.0f },
                 { pid::tuneBendOctave, 2.0f }, { pid::tuneBendFormant, 1.0f }, { pid::tuneBendMix, 16.0f },
                 { pid::deesserAmount, 40.0f }, { pid::eqCharacter, 2.0f }, { pid::eqLowCut, 92.0f }, { pid::eqHighGain, 2.5f }, { pid::eqAir, 34.0f },
                 { pid::compCharacter, 1.0f }, { pid::compAmount, 56.0f }, { pid::glueAmount, 36.0f }, { pid::exciterAmount, 22.0f },
@@ -1562,7 +1563,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Cadeia Bryant Barnes: R&B noturno aveludado, EQ Classic quente (cut 15.8kHz), compress\xc3\xa3o Silk + Tape 28%, Dark Hall profundo e Chorus sutil.",
             "Bryant Barnes chain: velvety late-night piano R&B, Classic warm EQ, Silk comp + 28% Tape, Dark Hall & subtle stereo Chorus.",
             {
-                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 40.0f }, { pid::tuneHumanize, 54.0f }, { pid::tuneFlexTune, 36.0f }, { pid::tuneVibrato, 74.0f }, { pid::tuneAmount, 86.0f },
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 40.0f }, { pid::tuneHumanize, 54.0f }, { pid::tuneFlexTune, 36.0f }, { pid::tuneVibrato, 74.0f }, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 36.0f }, { pid::eqCharacter, 3.0f }, { pid::eqLowCut, 76.0f }, { pid::eqHighCut, 15800.0f }, { pid::eqLowGain, 1.4f }, { pid::eqHighGain, 1.0f }, { pid::eqAir, 18.0f },
                 { pid::compCharacter, 1.0f }, { pid::compAmount, 50.0f }, { pid::glueAmount, 34.0f }, { pid::tapeAmount, 28.0f },
                 { pid::reverbType, 2.0f }, { pid::reverbMix, 26.0f }, { pid::reverbTime, 2.7f }, { pid::reverbTone, -28.0f }, { pid::spaceDuck, 46.0f },
@@ -1576,7 +1577,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Cadeia d4vd Indie: timbre lo-fi escuro (13.2kHz), EQ Tube, Lo-Fi Tape 32% e Dark Hall espa\xc3\xa7oso.",
             "d4vd Indie chain: moody lo-fi intimacy with Tube EQ, 32% Lo-Fi Tape texture & spacious Dark Hall.",
             {
-                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 30.0f }, { pid::tuneHumanize, 62.0f }, { pid::tuneFlexTune, 42.0f }, { pid::tuneVibrato, 76.0f }, { pid::tuneAmount, 80.0f },
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 30.0f }, { pid::tuneHumanize, 62.0f }, { pid::tuneFlexTune, 42.0f }, { pid::tuneVibrato, 76.0f }, { pid::tuneAmount, 100.0f },
                 { pid::eqCharacter, 5.0f }, { pid::eqLowCut, 98.0f }, { pid::eqHighCut, 13200.0f }, { pid::eqMidFreq, 1300.0f }, { pid::eqMidGain, 1.4f },
                 { pid::compCharacter, 3.0f }, { pid::compAmount, 54.0f }, { pid::tapeAmount, 34.0f },
                 { pid::reverbType, 2.0f }, { pid::reverbMix, 33.0f }, { pid::reverbTime, 3.2f }, { pid::reverbTone, -32.0f }, { pid::spaceDuck, 45.0f },
@@ -1589,7 +1590,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Cadeia sombr Alt-Indie: brilho emotivo Uptown, Chamber expansivo e Widener subtil.",
             "sombr Alt-Indie chain: emotional alternative sheen with Uptown EQ, Punch comp & Chamber space.",
             {
-                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 26.0f }, { pid::tuneHumanize, 64.0f }, { pid::tuneFlexTune, 46.0f }, { pid::tuneVibrato, 80.0f }, { pid::tuneAmount, 78.0f },
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 26.0f }, { pid::tuneHumanize, 64.0f }, { pid::tuneFlexTune, 46.0f }, { pid::tuneVibrato, 80.0f }, { pid::tuneAmount, 100.0f },
                 { pid::eqCharacter, 6.0f }, { pid::eqLowCut, 88.0f }, { pid::eqHighGain, 1.8f }, { pid::eqAir, 24.0f },
                 { pid::compCharacter, 0.0f }, { pid::compAmount, 52.0f }, { pid::glueAmount, 36.0f },
                 { pid::reverbType, 8.0f }, { pid::reverbMix, 24.0f }, { pid::reverbTime, 2.3f }, { pid::spaceDuck, 44.0f },
@@ -1602,7 +1603,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Cadeia Laufey Jazz: calor anal\xc3\xb3gico Tube + Tape 30%, din\xc3\xa2mica org\xc3\xa2nica e afina\xc3\xa7\xc3\xa3o ultra-natural (10%).",
             "Laufey Jazz chain: warm smoky Tube EQ + 30% Tape, organic compression & subtle 10% pitch polish.",
             {
-                { pid::tuneScale, 1.0f }, { pid::tuneRetuneSpeed, 10.0f }, { pid::tuneHumanize, 82.0f }, { pid::tuneFlexTune, 64.0f }, { pid::tuneVibrato, 92.0f }, { pid::tuneAmount, 66.0f },
+                { pid::tuneScale, 1.0f }, { pid::tuneRetuneSpeed, 10.0f }, { pid::tuneHumanize, 82.0f }, { pid::tuneFlexTune, 64.0f }, { pid::tuneVibrato, 92.0f }, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 30.0f }, { pid::eqCharacter, 5.0f }, { pid::eqLowCut, 74.0f }, { pid::eqHighCut, 15400.0f }, { pid::eqLowGain, 1.6f }, { pid::eqHighGain, 0.8f },
                 { pid::compCharacter, 3.0f }, { pid::compAmount, 34.0f }, { pid::tapeAmount, 30.0f },
                 { pid::reverbType, 8.0f }, { pid::reverbMix, 18.0f }, { pid::reverbTime, 1.7f }, { pid::reverbTone, -22.0f }
@@ -1614,7 +1615,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Cadeia Chappell Roan: synth-pop teatral vibrante com EQ Uptown, Glue + Bright Hall + delay 1/8.",
             "Chappell Roan chain: vibrant theatrical synth-pop with Uptown sheen, Silk + Glue & Bright Hall.",
             {
-                { pid::tuneScale, 1.0f }, { pid::tuneRetuneSpeed, 28.0f }, { pid::tuneHumanize, 58.0f }, { pid::tuneFlexTune, 42.0f }, { pid::tuneVibrato, 78.0f }, { pid::tuneAmount, 82.0f },
+                { pid::tuneScale, 1.0f }, { pid::tuneRetuneSpeed, 28.0f }, { pid::tuneHumanize, 58.0f }, { pid::tuneFlexTune, 42.0f }, { pid::tuneVibrato, 78.0f }, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 42.0f }, { pid::eqCharacter, 6.0f }, { pid::eqLowCut, 98.0f }, { pid::eqHighGain, 2.6f }, { pid::eqAir, 36.0f },
                 { pid::compCharacter, 1.0f }, { pid::compAmount, 56.0f }, { pid::glueAmount, 40.0f },
                 { pid::reverbType, 7.0f }, { pid::reverbMix, 23.0f }, { pid::reverbTime, 2.1f }, { pid::spaceDuck, 46.0f },
@@ -1627,7 +1628,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Cadeia ROSAL\xc3\x8d" "A Motomami: recorte cir\xc3\xbargico na frente com FET + Clarity EQ, Short Plate e Widener.",
             "ROSALIA Motomami chain: ultra-forward surgical pop bite with Clarity EQ, FET & Short Plate.",
             {
-                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 46.0f }, { pid::tuneHumanize, 42.0f }, { pid::tuneFlexTune, 28.0f }, { pid::tuneVibrato, 64.0f }, { pid::tuneAmount, 88.0f },
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 46.0f }, { pid::tuneHumanize, 42.0f }, { pid::tuneFlexTune, 28.0f }, { pid::tuneVibrato, 64.0f }, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 44.0f }, { pid::eqCharacter, 2.0f }, { pid::eqLowCut, 104.0f }, { pid::eqMidFreq, 2700.0f }, { pid::eqMidGain, 1.8f }, { pid::eqHighGain, 2.4f }, { pid::eqAir, 30.0f },
                 { pid::compCharacter, 5.0f }, { pid::compAmount, 64.0f },
                 { pid::reverbType, 1.0f }, { pid::reverbMix, 15.0f }, { pid::reverbTime, 1.3f },
@@ -1640,7 +1641,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Cadeia Feid Medallo: urbano melódico polido (66% tune), Punch + Plate + delay 1/8.",
             "Feid Medallo chain: polished melodic urbano vocal with Punch comp, Plate & 1/8 sync delay.",
             {
-                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 66.0f }, { pid::tuneHumanize, 28.0f }, { pid::tuneFlexTune, 18.0f }, { pid::tuneVibrato, 42.0f }, { pid::tuneAmount, 94.0f },
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 66.0f }, { pid::tuneHumanize, 28.0f }, { pid::tuneFlexTune, 18.0f }, { pid::tuneVibrato, 42.0f }, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 40.0f }, { pid::eqCharacter, 1.0f }, { pid::eqLowCut, 98.0f }, { pid::eqHighGain, 2.2f }, { pid::eqAir, 28.0f },
                 { pid::compCharacter, 0.0f }, { pid::compAmount, 62.0f }, { pid::glueAmount, 36.0f },
                 { pid::reverbType, 5.0f }, { pid::reverbMix, 19.0f }, { pid::reverbTime, 1.7f }, { pid::spaceDuck, 50.0f },
@@ -1653,7 +1654,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Cadeia Myles Smith: voz folk-pop ac\xc3\xbastica quente, Clear Hall espa\xc3\xa7oso e afina\xc3\xa7\xc3\xa3o suave.",
             "Myles Smith chain: warm acoustic folk-pop belt with Natural EQ, Glue & Clear Hall.",
             {
-                { pid::tuneScale, 1.0f }, { pid::tuneRetuneSpeed, 22.0f }, { pid::tuneHumanize, 68.0f }, { pid::tuneFlexTune, 50.0f }, { pid::tuneVibrato, 82.0f }, { pid::tuneAmount, 76.0f },
+                { pid::tuneScale, 1.0f }, { pid::tuneRetuneSpeed, 22.0f }, { pid::tuneHumanize, 68.0f }, { pid::tuneFlexTune, 50.0f }, { pid::tuneVibrato, 82.0f }, { pid::tuneAmount, 100.0f },
                 { pid::eqCharacter, 0.0f }, { pid::eqLowCut, 80.0f }, { pid::eqLowGain, 1.0f }, { pid::eqHighGain, 1.8f }, { pid::eqAir, 22.0f },
                 { pid::compCharacter, 2.0f }, { pid::compAmount, 48.0f }, { pid::glueAmount, 36.0f },
                 { pid::reverbType, 9.0f }, { pid::reverbMix, 22.0f }, { pid::reverbTime, 2.4f }, { pid::spaceDuck, 45.0f }
@@ -1665,7 +1666,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Cadeia Gigi Perez: folk intimista org\xc3\xa2nico, fita suave e Chamber quente.",
             "Gigi Perez chain: intimate acoustic folk warmth with Smooth comp, Tape & Chamber.",
             {
-                { pid::tuneScale, 1.0f }, { pid::tuneRetuneSpeed, 16.0f }, { pid::tuneHumanize, 74.0f }, { pid::tuneFlexTune, 56.0f }, { pid::tuneVibrato, 86.0f }, { pid::tuneAmount, 72.0f },
+                { pid::tuneScale, 1.0f }, { pid::tuneRetuneSpeed, 16.0f }, { pid::tuneHumanize, 74.0f }, { pid::tuneFlexTune, 56.0f }, { pid::tuneVibrato, 86.0f }, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 34.0f }, { pid::eqCharacter, 0.0f }, { pid::eqLowCut, 82.0f }, { pid::eqLowGain, 0.8f }, { pid::eqHighGain, 1.4f }, { pid::eqAir, 18.0f },
                 { pid::compCharacter, 2.0f }, { pid::compAmount, 44.0f }, { pid::tapeAmount, 22.0f },
                 { pid::reverbType, 8.0f }, { pid::reverbMix, 22.0f }, { pid::reverbTime, 2.1f }
@@ -1677,7 +1678,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Cadeia Teto / WIU: trap melódico brasileiro com tune firme (76%), Dark Hall e delay 1/8.",
             "Teto / WIU chain: crisp melodic Brazilian trap with 76% tune, Dense comp & Dark Hall.",
             {
-                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 76.0f }, { pid::tuneHumanize, 20.0f }, { pid::tuneFlexTune, 14.0f }, { pid::tuneVibrato, 34.0f }, { pid::tuneAmount, 96.0f },
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 76.0f }, { pid::tuneHumanize, 20.0f }, { pid::tuneFlexTune, 14.0f }, { pid::tuneVibrato, 34.0f }, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 42.0f }, { pid::eqCharacter, 1.0f }, { pid::eqLowCut, 98.0f }, { pid::eqHighGain, 2.4f }, { pid::eqAir, 28.0f },
                 { pid::compCharacter, 4.0f }, { pid::compAmount, 64.0f },
                 { pid::reverbType, 2.0f }, { pid::reverbMix, 21.0f }, { pid::reverbTime, 2.1f }, { pid::spaceDuck, 46.0f },
@@ -1690,7 +1691,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Cadeia Ninho / Gims: voz francesa na frente com Clarity/Modern EQ, Dense comp e eco 1/8.",
             "Ninho / Gims chain: forward polished French rap-pop vocal with Dense comp & 1/8 delay.",
             {
-                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 60.0f }, { pid::tuneHumanize, 34.0f }, { pid::tuneFlexTune, 24.0f }, { pid::tuneVibrato, 48.0f }, { pid::tuneAmount, 92.0f },
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 60.0f }, { pid::tuneHumanize, 34.0f }, { pid::tuneFlexTune, 24.0f }, { pid::tuneVibrato, 48.0f }, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 40.0f }, { pid::eqCharacter, 1.0f }, { pid::eqLowCut, 96.0f }, { pid::eqMidFreq, 2500.0f }, { pid::eqMidGain, 1.5f }, { pid::eqHighGain, 2.0f },
                 { pid::compCharacter, 4.0f }, { pid::compAmount, 64.0f }, { pid::glueAmount, 34.0f },
                 { pid::reverbType, 1.0f }, { pid::reverbMix, 16.0f }, { pid::reverbTime, 1.4f },
@@ -1703,7 +1704,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Era The Weeknd 2011 (House Of Balloons): ambiente escuro hipn\xc3\xb3tico, Dark Hall 34%, delay 1/4 + Chorus e fita.",
             "The Weeknd 2011 (House Of Balloons) era: moody hazy cave with 34% Dark Hall, 1/4 delay, Chorus & Tape.",
             {
-                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 34.0f }, { pid::tuneHumanize, 52.0f }, { pid::tuneFlexTune, 36.0f }, { pid::tuneVibrato, 68.0f }, { pid::tuneAmount, 86.0f },
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 34.0f }, { pid::tuneHumanize, 52.0f }, { pid::tuneFlexTune, 36.0f }, { pid::tuneVibrato, 68.0f }, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 36.0f }, { pid::eqCharacter, 3.0f }, { pid::eqLowCut, 86.0f }, { pid::eqHighCut, 15200.0f }, { pid::eqLowGain, 1.2f },
                 { pid::compCharacter, 1.0f }, { pid::compAmount, 52.0f }, { pid::tapeAmount, 32.0f },
                 { pid::reverbType, 2.0f }, { pid::reverbMix, 34.0f }, { pid::reverbTime, 3.6f }, { pid::reverbTone, -30.0f }, { pid::spaceDuck, 46.0f },
@@ -1717,7 +1718,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Era The Weeknd 2016 (Starboy): brilho pop-trap cir\xc3\xbargico Uptown, Punch comp, Short Plate e Widener.",
             "The Weeknd 2016 (Starboy) era: razor-crisp pop sheen with Uptown EQ, Punch comp & Short Plate.",
             {
-                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 48.0f }, { pid::tuneHumanize, 44.0f }, { pid::tuneFlexTune, 28.0f }, { pid::tuneVibrato, 60.0f }, { pid::tuneAmount, 90.0f },
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 48.0f }, { pid::tuneHumanize, 44.0f }, { pid::tuneFlexTune, 28.0f }, { pid::tuneVibrato, 60.0f }, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 42.0f }, { pid::eqCharacter, 6.0f }, { pid::eqLowCut, 98.0f }, { pid::eqHighGain, 2.6f }, { pid::eqAir, 32.0f },
                 { pid::compCharacter, 0.0f }, { pid::compAmount, 62.0f }, { pid::glueAmount, 38.0f },
                 { pid::reverbType, 1.0f }, { pid::reverbMix, 17.0f }, { pid::reverbTime, 1.6f },
@@ -1730,7 +1731,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Era Drake 2011 (Take Care): corte agudos submerso 8.8kHz, calor anal\xc3\xb3gico Tube + Tape e Dark Hall quente.",
             "Drake 2011 (Take Care) era: iconic 8.8kHz underwater low-pass, warm Tube + Tape & Dark Hall.",
             {
-                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 40.0f }, { pid::tuneHumanize, 50.0f }, { pid::tuneFlexTune, 34.0f }, { pid::tuneVibrato, 64.0f }, { pid::tuneAmount, 86.0f },
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 40.0f }, { pid::tuneHumanize, 50.0f }, { pid::tuneFlexTune, 34.0f }, { pid::tuneVibrato, 64.0f }, { pid::tuneAmount, 100.0f },
                 { pid::eqCharacter, 5.0f }, { pid::eqLowCut, 76.0f }, { pid::eqHighCut, 8800.0f }, { pid::eqLowGain, 2.0f }, { pid::eqHighGain, -2.5f },
                 { pid::compCharacter, 3.0f }, { pid::compAmount, 54.0f }, { pid::tapeAmount, 32.0f },
                 { pid::reverbType, 2.0f }, { pid::reverbMix, 28.0f }, { pid::reverbTime, 2.8f }, { pid::reverbTone, -45.0f }, { pid::spaceDuck, 44.0f }
@@ -1742,7 +1743,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Era Drake 2015: ataque seco na cara (Dense comp, Ambiance 9%) e calor de v\xc3\xa1lvula discreto.",
             "Drake 2015 era: dry in-your-face rap punch with Dense comp, minimal Ambiance & Analog Warmth.",
             {
-                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 22.0f }, { pid::tuneHumanize, 56.0f }, { pid::tuneFlexTune, 38.0f }, { pid::tuneVibrato, 68.0f }, { pid::tuneAmount, 80.0f },
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 22.0f }, { pid::tuneHumanize, 56.0f }, { pid::tuneFlexTune, 38.0f }, { pid::tuneVibrato, 68.0f }, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 36.0f }, { pid::eqCharacter, 3.0f }, { pid::eqLowCut, 92.0f }, { pid::eqLowGain, 1.0f }, { pid::eqMidFreq, 2400.0f }, { pid::eqMidGain, 1.5f },
                 { pid::compCharacter, 4.0f }, { pid::compAmount, 66.0f }, { pid::glueAmount, 36.0f },
                 { pid::reverbType, 12.0f }, { pid::reverbMix, 9.0f }, { pid::reverbTime, 0.8f },
@@ -1755,7 +1756,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Era Travis Scott 2015 (Rodeo): hard-tune 88%, mordida saturada Tube Drive, Dark Hall e eco 1/4.",
             "Travis Scott 2015 (Rodeo) era: gritty 88% auto-tune bite, Tube Drive saturation & Dark Hall.",
             {
-                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 88.0f }, { pid::tuneHumanize, 12.0f }, { pid::tuneFlexTune, 8.0f }, { pid::tuneVibrato, 20.0f }, { pid::tuneAmount, 98.0f },
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 88.0f }, { pid::tuneHumanize, 12.0f }, { pid::tuneFlexTune, 8.0f }, { pid::tuneVibrato, 20.0f }, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 38.0f }, { pid::eqCharacter, 7.0f }, { pid::eqLowCut, 96.0f }, { pid::eqMidFreq, 1800.0f }, { pid::eqMidGain, 1.6f }, { pid::eqHighGain, 1.8f },
                 { pid::compCharacter, 4.0f }, { pid::compAmount, 68.0f },
                 { pid::reverbType, 2.0f }, { pid::reverbMix, 24.0f }, { pid::reverbTime, 2.4f }, { pid::reverbTone, -26.0f }, { pid::spaceDuck, 46.0f },
@@ -1769,7 +1770,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Era Travis Scott 2018 (Astroworld): espa\xc3\xa7o psicad\xc3\xa9lico vasto (33% Dark Hall), Chorus largo e eco 1/4 com ducking.",
             "Travis Scott 2018 (Astroworld) era: vast psychedelic stereo space, Dark Hall, Chorus & 1/4 ducked delay.",
             {
-                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 84.0f }, { pid::tuneHumanize, 16.0f }, { pid::tuneFlexTune, 10.0f }, { pid::tuneVibrato, 24.0f }, { pid::tuneAmount, 96.0f },
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 84.0f }, { pid::tuneHumanize, 16.0f }, { pid::tuneFlexTune, 10.0f }, { pid::tuneVibrato, 24.0f }, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 40.0f }, { pid::eqCharacter, 1.0f }, { pid::eqLowCut, 92.0f }, { pid::eqLowGain, 1.0f }, { pid::eqHighGain, 1.6f }, { pid::eqAir, 26.0f },
                 { pid::compCharacter, 4.0f }, { pid::compAmount, 64.0f }, { pid::tapeAmount, 24.0f },
                 { pid::reverbType, 2.0f }, { pid::reverbMix, 33.0f }, { pid::reverbTime, 3.2f }, { pid::reverbTone, -28.0f }, { pid::spaceDuck, 50.0f },
@@ -1796,7 +1797,7 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Era Billie Eilish 2024: Chamber cinematogr\xc3\xa1" "fico envolvente, calor intimo e afina\xc3\xa7\xc3\xa3o transparente.",
             "Billie Eilish 2024 era: lush cinematic Chamber sweep with intimate chest weight & transparent tune.",
             {
-                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 18.0f }, { pid::tuneHumanize, 74.0f }, { pid::tuneFlexTune, 54.0f }, { pid::tuneVibrato, 86.0f }, { pid::tuneAmount, 76.0f },
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 18.0f }, { pid::tuneHumanize, 74.0f }, { pid::tuneFlexTune, 54.0f }, { pid::tuneVibrato, 86.0f }, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 42.0f }, { pid::eqCharacter, 1.0f }, { pid::eqLowCut, 76.0f }, { pid::eqLowGain, 1.4f }, { pid::eqAir, 26.0f },
                 { pid::compCharacter, 2.0f }, { pid::compAmount, 48.0f }, { pid::glueAmount, 36.0f },
                 { pid::reverbType, 8.0f }, { pid::reverbMix, 30.0f }, { pid::reverbTime, 3.0f }, { pid::spaceDuck, 46.0f },
@@ -1809,10 +1810,376 @@ const std::vector<ArtistSignature>& getArtistDatabase()
             "Era Taylor Swift 2020 (Folklore): timbre de madeira ac\xc3\xbastico intimista, fita suave e Room org\xc3\xa2nico.",
             "Taylor Swift 2020 (Folklore) era: close wood-room storytelling with Natural EQ, Tape & soft Room.",
             {
-                { pid::tuneScale, 1.0f }, { pid::tuneRetuneSpeed, 14.0f }, { pid::tuneHumanize, 76.0f }, { pid::tuneFlexTune, 58.0f }, { pid::tuneVibrato, 86.0f }, { pid::tuneAmount, 72.0f },
+                { pid::tuneScale, 1.0f }, { pid::tuneRetuneSpeed, 14.0f }, { pid::tuneHumanize, 76.0f }, { pid::tuneFlexTune, 58.0f }, { pid::tuneVibrato, 86.0f }, { pid::tuneAmount, 100.0f },
                 { pid::deesserAmount, 34.0f }, { pid::eqCharacter, 0.0f }, { pid::eqLowCut, 82.0f }, { pid::eqHighCut, 16500.0f }, { pid::eqLowGain, 1.0f }, { pid::eqHighGain, 1.2f },
                 { pid::compCharacter, 2.0f }, { pid::compAmount, 42.0f }, { pid::tapeAmount, 22.0f },
                 { pid::reverbType, 4.0f }, { pid::reverbMix, 16.0f }, { pid::reverbTime, 1.5f }
+            }
+        },
+        // ================= V5.0 NEW ARTISTS, ERAS & ARTIST BGVs =================
+        {
+            "The Neighbourhood",
+            { "the neighbourhood", "neighbourhood", "nbhd", "jesse rutherford", "sweater weather", "daddy issues", "softcore" },
+            "Cadeia The Neighbourhood: voz indie melancólica dark com Chamber cavernoso, fita vintage e brilho aveludado.",
+            "The Neighbourhood chain: brooding dark indie tone with moody Chamber depth, vintage tape warmth & Chorus sheen.",
+            {
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 24.0f }, { pid::tuneHumanize, 64.0f }, { pid::tuneFlexTune, 46.0f }, { pid::tuneVibrato, 78.0f }, { pid::tuneAmount, 100.0f },
+                { pid::deesserAmount, 36.0f }, { pid::eqCharacter, 3.0f }, { pid::eqLowCut, 86.0f }, { pid::eqLowGain, 1.5f }, { pid::eqMidFreq, 1300.0f }, { pid::eqMidGain, -1.2f }, { pid::eqHighGain, 1.2f }, { pid::eqAir, 18.0f },
+                { pid::compCharacter, 1.0f }, { pid::compAmount, 52.0f }, { pid::glueAmount, 34.0f }, { pid::tapeAmount, 32.0f },
+                { pid::reverbType, 8.0f }, { pid::reverbMix, 28.0f }, { pid::reverbTime, 2.8f }, { pid::reverbTone, -24.0f }, { pid::spaceDuck, 46.0f },
+                { pid::delayOn, 1.0f }, { pid::delaySyncDiv, 4.0f }, { pid::delayMix, 14.0f }, { pid::delayDuck, 52.0f },
+                { pid::fxOn, 1.0f }, { pid::fx1Type, 2.0f }, { pid::fx1Amount, 24.0f }, { pid::inputGain, 1.2f }, { pid::outputGain, -0.4f }
+            }
+        },
+        {
+            "The Neighbourhood 2013 (Sweater Weather)",
+            { "sweater weather", "neighbourhood 2013", "the neighbourhood 2013", "i love you era" },
+            "Era The Neighbourhood 2013: batida indie R&B sombria, Low-Pass vintage, Hall profundo e largura estéreo envolvente.",
+            "The Neighbourhood 2013 Sweater Weather era: dark moody Chamber sweep, soft high shelf & wide stereo haze.",
+            {
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 22.0f }, { pid::tuneHumanize, 66.0f }, { pid::tuneFlexTune, 48.0f }, { pid::tuneVibrato, 80.0f }, { pid::tuneAmount, 100.0f },
+                { pid::deesserAmount, 34.0f }, { pid::eqCharacter, 3.0f }, { pid::eqLowCut, 82.0f }, { pid::eqHighCut, 15800.0f }, { pid::eqLowGain, 1.8f }, { pid::eqAir, 14.0f },
+                { pid::compCharacter, 2.0f }, { pid::compAmount, 50.0f }, { pid::tapeAmount, 36.0f },
+                { pid::reverbType, 2.0f }, { pid::reverbMix, 30.0f }, { pid::reverbTime, 3.0f }, { pid::reverbTone, -30.0f }, { pid::spaceDuck, 48.0f },
+                { pid::delayOn, 1.0f }, { pid::delaySyncDiv, 3.0f }, { pid::delayMix, 15.0f }, { pid::delayDuck, 54.0f },
+                { pid::fxOn, 1.0f }, { pid::fx1Type, 9.0f }, { pid::fx1Amount, 22.0f }, { pid::inputGain, 1.2f }, { pid::outputGain, -0.4f }
+            }
+        },
+        {
+            "Michael Jackson",
+            { "michael jackson", "mj", "king of pop", "thriller", "billie jean", "smooth criminal", "beat it" },
+            "Cadeia Michael Jackson: articulação percussiva nos 2.8 kHz, punch 1176 cristalino, Short Plate e brilho 80s analógico.",
+            "Michael Jackson vocal chain: percussive 2.8 kHz articulation, fast FET pop punch, crisp Plate & 80s analog gleam.",
+            {
+                { pid::tuneRetuneSpeed, 16.0f }, { pid::tuneHumanize, 74.0f }, { pid::tuneFlexTune, 56.0f }, { pid::tuneVibrato, 88.0f }, { pid::tuneAmount, 100.0f },
+                { pid::deesserAmount, 42.0f }, { pid::deesserFocus, 7400.0f }, { pid::eqCharacter, 4.0f }, { pid::eqLowCut, 100.0f }, { pid::eqMidFreq, 2800.0f }, { pid::eqMidGain, 2.8f }, { pid::eqHighGain, 2.4f }, { pid::eqAir, 32.0f },
+                { pid::compCharacter, 5.0f }, { pid::compAmount, 62.0f }, { pid::glueAmount, 42.0f }, { pid::tapeAmount, 24.0f }, { pid::exciterAmount, 22.0f },
+                { pid::reverbType, 1.0f }, { pid::reverbMix, 16.0f }, { pid::reverbTime, 1.4f }, { pid::spaceDuck, 52.0f },
+                { pid::delayOn, 1.0f }, { pid::delaySyncDiv, 11.0f }, { pid::delayMix, 11.0f }, { pid::delayDuck, 56.0f },
+                { pid::inputGain, 1.4f }, { pid::outputGain, -0.4f }
+            }
+        },
+        {
+            "Michael Jackson 1979 (Off The Wall)",
+            { "michael jackson 1979", "mj 1979", "off the wall", "rock with you", "dont stop til you get enough" },
+            "Era Michael Jackson 1979 (Off The Wall): calor disco vintage, Smooth Opto, consola de fita e Plate dourado.",
+            "Michael Jackson 1979 Off The Wall era: warm vintage disco console, silky Opto leveling & golden EMT Plate.",
+            {
+                { pid::tuneRetuneSpeed, 12.0f }, { pid::tuneHumanize, 78.0f }, { pid::tuneFlexTune, 62.0f }, { pid::tuneVibrato, 90.0f }, { pid::tuneAmount, 100.0f },
+                { pid::deesserAmount, 36.0f }, { pid::eqCharacter, 3.0f }, { pid::eqLowCut, 88.0f }, { pid::eqLowGain, 1.4f }, { pid::eqMidFreq, 2400.0f }, { pid::eqMidGain, 1.8f }, { pid::eqHighGain, 2.0f }, { pid::eqAir, 24.0f },
+                { pid::compCharacter, 1.0f }, { pid::compAmount, 52.0f }, { pid::tapeAmount, 30.0f },
+                { pid::reverbType, 5.0f }, { pid::reverbMix, 18.0f }, { pid::reverbTime, 1.6f }, { pid::spaceDuck, 46.0f },
+                { pid::inputGain, 1.2f }, { pid::outputGain, -0.2f }
+            }
+        },
+        {
+            "Michael Jackson 1982 (Thriller)",
+            { "michael jackson 1982", "mj 1982", "mj thriller", "human nature", "wanna be startin somethin" },
+            "Era Michael Jackson 1982 (Thriller): precisão Westlake, médio-agudo estaladiço 3 kHz, Chorus leve e Short Plate.",
+            "Michael Jackson 1982 Thriller era: Bruce Swedien Westlake punch, crisp 3 kHz snap, subtle Chorus & Short Plate.",
+            {
+                { pid::tuneRetuneSpeed, 14.0f }, { pid::tuneHumanize, 76.0f }, { pid::tuneFlexTune, 58.0f }, { pid::tuneVibrato, 88.0f }, { pid::tuneAmount, 100.0f },
+                { pid::deesserAmount, 40.0f }, { pid::eqCharacter, 4.0f }, { pid::eqLowCut, 96.0f }, { pid::eqMidFreq, 3000.0f }, { pid::eqMidGain, 2.6f }, { pid::eqHighGain, 2.2f }, { pid::eqAir, 30.0f },
+                { pid::compCharacter, 0.0f }, { pid::compAmount, 58.0f }, { pid::glueAmount, 38.0f }, { pid::tapeAmount, 22.0f },
+                { pid::reverbType, 1.0f }, { pid::reverbMix, 16.0f }, { pid::reverbTime, 1.3f }, { pid::spaceDuck, 52.0f },
+                { pid::fxOn, 1.0f }, { pid::fx1Type, 1.0f }, { pid::fx1Amount, 18.0f }, { pid::inputGain, 1.4f }, { pid::outputGain, -0.3f }
+            }
+        },
+        {
+            "Michael Jackson 1987 (Bad)",
+            { "michael jackson 1987", "mj 1987", "mj bad", "man in the mirror", "dirty diana", "the way you make me feel" },
+            "Era Michael Jackson 1987 (Bad): ataque 80s hi-fi explosivo, FET mordido, Slap delay rítmico e Hall brilhante.",
+            "Michael Jackson 1987 Bad era: explosive late-80s hi-fi transient snap, FET aggression & bright Stadium Hall.",
+            {
+                { pid::tuneRetuneSpeed, 18.0f }, { pid::tuneHumanize, 70.0f }, { pid::tuneFlexTune, 52.0f }, { pid::tuneVibrato, 84.0f }, { pid::tuneAmount, 100.0f },
+                { pid::deesserAmount, 44.0f }, { pid::eqCharacter, 2.0f }, { pid::eqLowCut, 104.0f }, { pid::eqMidFreq, 3100.0f }, { pid::eqMidGain, 3.0f }, { pid::eqHighGain, 2.8f }, { pid::eqAir, 34.0f },
+                { pid::compCharacter, 5.0f }, { pid::compAmount, 68.0f }, { pid::glueAmount, 44.0f }, { pid::exciterAmount, 26.0f },
+                { pid::reverbType, 3.0f }, { pid::reverbMix, 19.0f }, { pid::reverbTime, 1.8f }, { pid::spaceDuck, 54.0f },
+                { pid::delayOn, 1.0f }, { pid::delaySyncDiv, 11.0f }, { pid::delayMix, 13.0f }, { pid::delayDuck, 58.0f },
+                { pid::inputGain, 1.6f }, { pid::outputGain, -0.6f }
+            }
+        },
+        {
+            "Michael Jackson 1991 (Dangerous)",
+            { "michael jackson 1991", "mj 1991", "dangerous", "black or white", "remember the time", "jam mj" },
+            "Era Michael Jackson 1991 (Dangerous): New Jack Swing ultra frontal, presença cortante 3.4 kHz e largura estéreo.",
+            "Michael Jackson 1991 Dangerous era: New Jack Swing forward impact, cutting 3.4 kHz clarity & studio stereo width.",
+            {
+                { pid::tuneRetuneSpeed, 20.0f }, { pid::tuneHumanize, 68.0f }, { pid::tuneFlexTune, 50.0f }, { pid::tuneVibrato, 82.0f }, { pid::tuneAmount, 100.0f },
+                { pid::deesserAmount, 46.0f }, { pid::eqCharacter, 6.0f }, { pid::eqLowCut, 108.0f }, { pid::eqMidFreq, 3400.0f }, { pid::eqMidGain, 2.6f }, { pid::eqHighGain, 2.6f }, { pid::eqAir, 36.0f },
+                { pid::compCharacter, 4.0f }, { pid::compAmount, 64.0f }, { pid::glueAmount, 44.0f },
+                { pid::reverbType, 5.0f }, { pid::reverbMix, 15.0f }, { pid::reverbTime, 1.4f }, { pid::spaceDuck, 56.0f },
+                { pid::fxOn, 1.0f }, { pid::fx1Type, 1.0f }, { pid::fx1Amount, 22.0f }, { pid::inputGain, 1.6f }, { pid::outputGain, -0.6f }
+            }
+        },
+        {
+            "Arctic Monkeys",
+            { "arctic monkeys", "alex turner", "am era", "do i wanna know", "r u mine", "505" },
+            "Cadeia Arctic Monkeys: grave aveludado crooner, Drive de fita analógica, Room de bateria e Slapback vintage.",
+            "Arctic Monkeys chain: velvety AM baritone warmth, gritty Tape Drive, organic Room & desert Slapback delay.",
+            {
+                { pid::tuneRetuneSpeed, 14.0f }, { pid::tuneHumanize, 78.0f }, { pid::tuneFlexTune, 60.0f }, { pid::tuneVibrato, 88.0f }, { pid::tuneAmount, 100.0f },
+                { pid::deesserAmount, 32.0f }, { pid::eqCharacter, 7.0f }, { pid::eqLowCut, 80.0f }, { pid::eqLowGain, 2.0f }, { pid::eqMidFreq, 1800.0f }, { pid::eqMidGain, 1.8f }, { pid::eqHighGain, 1.0f }, { pid::eqAir, 12.0f },
+                { pid::compCharacter, 5.0f }, { pid::compAmount, 58.0f }, { pid::tapeAmount, 38.0f },
+                { pid::reverbType, 4.0f }, { pid::reverbMix, 17.0f }, { pid::reverbTime, 1.3f }, { pid::reverbTone, -22.0f },
+                { pid::delayOn, 1.0f }, { pid::delaySyncDiv, 11.0f }, { pid::delayMix, 16.0f }, { pid::delayDuck, 46.0f },
+                { pid::fxOn, 1.0f }, { pid::fx1Type, 8.0f }, { pid::fx1Amount, 24.0f }, { pid::inputGain, 1.4f }, { pid::outputGain, -0.4f }
+            }
+        },
+        {
+            "PARTYNEXTDOOR",
+            { "partynextdoor", "pnd", "party next door", "break from toronto", "recognize" },
+            "Cadeia PARTYNEXTDOOR: R&B noturno de Toronto, sub-grave envolvente, afinação fluida e Dark Hall com ducking.",
+            "PARTYNEXTDOOR chain: late-night OVO sub-heavy R&B, smooth liquid tune, hazy Dark Hall & 1/4 delay.",
+            {
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 64.0f }, { pid::tuneHumanize, 28.0f }, { pid::tuneFlexTune, 22.0f }, { pid::tuneVibrato, 42.0f }, { pid::tuneAmount, 100.0f },
+                { pid::deesserAmount, 40.0f }, { pid::eqCharacter, 3.0f }, { pid::eqLowCut, 82.0f }, { pid::eqLowGain, 1.6f }, { pid::eqHighCut, 15200.0f }, { pid::eqAir, 14.0f },
+                { pid::compCharacter, 1.0f }, { pid::compAmount, 56.0f }, { pid::glueAmount, 36.0f }, { pid::tapeAmount, 30.0f },
+                { pid::reverbType, 2.0f }, { pid::reverbMix, 27.0f }, { pid::reverbTime, 2.6f }, { pid::reverbTone, -36.0f }, { pid::spaceDuck, 50.0f },
+                { pid::delayOn, 1.0f }, { pid::delaySyncDiv, 3.0f }, { pid::delayMix, 16.0f }, { pid::delayDuck, 56.0f },
+                { pid::fxOn, 1.0f }, { pid::fx1Type, 2.0f }, { pid::fx1Amount, 20.0f }, { pid::inputGain, 1.2f }, { pid::outputGain, -0.3f }
+            }
+        },
+        {
+            "Tame Impala",
+            { "tame impala", "kevin parker", "currents", "less i know the better", "let it happen" },
+            "Cadeia Tame Impala: psicadelismo synth-pop 70s, Phaser analógico suave, fita saturada e Spring/Plate espacial.",
+            "Tame Impala chain: psychedelic synth-pop gleam, swirling Phaser, rich Tape warmth & dreamlike Spring/Hall.",
+            {
+                { pid::tuneRetuneSpeed, 22.0f }, { pid::tuneHumanize, 66.0f }, { pid::tuneFlexTune, 48.0f }, { pid::tuneVibrato, 78.0f }, { pid::tuneAmount, 100.0f },
+                { pid::deesserAmount, 36.0f }, { pid::eqCharacter, 3.0f }, { pid::eqLowCut, 92.0f }, { pid::eqMidFreq, 2000.0f }, { pid::eqMidGain, 1.4f }, { pid::eqHighGain, 1.8f }, { pid::eqAir, 22.0f },
+                { pid::compCharacter, 2.0f }, { pid::compAmount, 56.0f }, { pid::tapeAmount, 36.0f },
+                { pid::reverbType, 6.0f }, { pid::reverbMix, 26.0f }, { pid::reverbTime, 2.4f }, { pid::spaceDuck, 42.0f },
+                { pid::delayOn, 1.0f }, { pid::delaySyncDiv, 4.0f }, { pid::delayMix, 17.0f }, { pid::delayDuck, 48.0f },
+                { pid::fxOn, 1.0f }, { pid::fx1Type, 4.0f }, { pid::fx1Amount, 32.0f }, { pid::inputGain, 1.2f }, { pid::outputGain, -0.4f }
+            }
+        },
+        {
+            "Noah Kahan",
+            { "noah kahan", "stick season", "dial drunk", "northern attitude" },
+            "Cadeia Noah Kahan: folk-pop acústico orgânico, médios de madeira naturais, compressão transparente e Room acolhedor.",
+            "Noah Kahan chain: heartfelt folk-pop storytelling with natural woody mids, transparent Smooth leveling & cozy Room.",
+            {
+                { pid::tuneScale, 1.0f }, { pid::tuneRetuneSpeed, 16.0f }, { pid::tuneHumanize, 74.0f }, { pid::tuneFlexTune, 58.0f }, { pid::tuneVibrato, 86.0f }, { pid::tuneAmount, 100.0f },
+                { pid::deesserAmount, 34.0f }, { pid::eqCharacter, 0.0f }, { pid::eqLowCut, 84.0f }, { pid::eqLowGain, 1.2f }, { pid::eqHighGain, 1.6f }, { pid::eqAir, 20.0f },
+                { pid::compCharacter, 2.0f }, { pid::compAmount, 46.0f }, { pid::tapeAmount, 22.0f },
+                { pid::reverbType, 4.0f }, { pid::reverbMix, 18.0f }, { pid::reverbTime, 1.6f }, { pid::spaceDuck, 46.0f },
+                { pid::inputGain, 1.0f }, { pid::outputGain, 0.0f }
+            }
+        },
+        {
+            "Dave (UK)",
+            { "dave uk", "santan dave", "sprinter", "starlight dave", "location dave" },
+            "Cadeia Dave (UK): clareza narrativa britânica seca e pesada, corpo de peito firme, FET controlado e Room curto.",
+            "Dave UK chain: razor-sharp narrative clarity, solid chest weight, controlled FET punch & tight dry studio Room.",
+            {
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 30.0f }, { pid::tuneHumanize, 52.0f }, { pid::tuneFlexTune, 40.0f }, { pid::tuneVibrato, 68.0f }, { pid::tuneAmount, 100.0f },
+                { pid::deesserAmount, 42.0f }, { pid::eqCharacter, 4.0f }, { pid::eqLowCut, 86.0f }, { pid::eqLowGain, 1.4f }, { pid::eqMidFreq, 2400.0f }, { pid::eqMidGain, 2.2f }, { pid::eqAir, 22.0f },
+                { pid::compCharacter, 5.0f }, { pid::compAmount, 64.0f }, { pid::glueAmount, 40.0f },
+                { pid::reverbType, 4.0f }, { pid::reverbMix, 11.0f }, { pid::reverbTime, 1.0f }, { pid::spaceDuck, 56.0f },
+                { pid::inputGain, 1.6f }, { pid::outputGain, -0.6f }
+            }
+        },
+        {
+            "Daniel Caesar",
+            { "daniel caesar", "best part", "get you", "always daniel caesar" },
+            "Cadeia Daniel Caesar: soul-gospel intimista aveludado, Silk EQ quente, Opto doce e Chamber espacial orgânico.",
+            "Daniel Caesar chain: velvety gospel-soul intimacy with Silk warmth, gentle Opto control & organic Chamber bloom.",
+            {
+                { pid::tuneRetuneSpeed, 18.0f }, { pid::tuneHumanize, 72.0f }, { pid::tuneFlexTune, 56.0f }, { pid::tuneVibrato, 86.0f }, { pid::tuneAmount, 100.0f },
+                { pid::deesserAmount, 36.0f }, { pid::eqCharacter, 3.0f }, { pid::eqLowCut, 78.0f }, { pid::eqLowGain, 1.8f }, { pid::eqHighGain, 1.8f }, { pid::eqAir, 26.0f },
+                { pid::compCharacter, 1.0f }, { pid::compAmount, 48.0f }, { pid::tapeAmount, 28.0f },
+                { pid::reverbType, 8.0f }, { pid::reverbMix, 23.0f }, { pid::reverbTime, 2.2f }, { pid::spaceDuck, 46.0f },
+                { pid::fxOn, 1.0f }, { pid::fx1Type, 1.0f }, { pid::fx1Amount, 20.0f }, { pid::inputGain, 1.0f }, { pid::outputGain, 0.0f }
+            }
+        },
+        {
+            "Giveon",
+            { "giveon", "heartbreak anniversary", "chicago freestyle" },
+            "Cadeia Giveon: barítono R&B profundo e cinematográfico, preservação nos 110 Hz, Opto quente e Shimmer Hall suave.",
+            "Giveon chain: rich cinematic baritone R&B, full 110 Hz chest resonance, silky Opto leveling & deep Shimmer/Chamber.",
+            {
+                { pid::tuneRetuneSpeed, 20.0f }, { pid::tuneHumanize, 70.0f }, { pid::tuneFlexTune, 54.0f }, { pid::tuneVibrato, 84.0f }, { pid::tuneAmount, 100.0f },
+                { pid::deesserAmount, 34.0f }, { pid::eqCharacter, 3.0f }, { pid::eqLowCut, 68.0f }, { pid::eqLowGain, 2.4f }, { pid::eqHighGain, 1.6f }, { pid::eqAir, 22.0f },
+                { pid::compCharacter, 1.0f }, { pid::compAmount, 50.0f }, { pid::tapeAmount, 26.0f },
+                { pid::reverbType, 8.0f }, { pid::reverbMix, 24.0f }, { pid::reverbTime, 2.3f }, { pid::spaceDuck, 48.0f },
+                { pid::inputGain, 1.0f }, { pid::outputGain, 0.0f }
+            }
+        },
+        {
+            "Kendrick Lamar",
+            { "kendrick lamar", "kdot", "not like us", "humble", "dna kendrick", "alright" },
+            "Cadeia Kendrick Lamar: rap cirúrgico ultra frontal, corte nos 105 Hz, FET agressivo sem reverb excessivo.",
+            "Kendrick Lamar chain: razor-sharp forward rap vocal, tight 105 Hz HPF, punchy FET bite & whisper-dry Room.",
+            {
+                { pid::tuneOn, 0.0f }, { pid::tuneRetuneSpeed, 12.0f }, { pid::tuneHumanize, 70.0f }, { pid::tuneFlexTune, 52.0f }, { pid::tuneVibrato, 80.0f }, { pid::tuneAmount, 100.0f },
+                { pid::deesserAmount, 44.0f }, { pid::eqCharacter, 1.0f }, { pid::eqLowCut, 105.0f }, { pid::eqMidFreq, 2600.0f }, { pid::eqMidGain, 2.8f }, { pid::eqHighGain, 2.0f }, { pid::eqAir, 24.0f },
+                { pid::compCharacter, 5.0f }, { pid::compAmount, 70.0f }, { pid::glueAmount, 44.0f }, { pid::tapeAmount, 24.0f },
+                { pid::reverbType, 4.0f }, { pid::reverbMix, 8.0f }, { pid::reverbTime, 0.7f }, { pid::spaceDuck, 62.0f },
+                { pid::inputGain, 2.0f }, { pid::outputGain, -1.0f }
+            }
+        },
+        {
+            "Mac Miller",
+            { "mac miller", "swimming", "circles", "self care" },
+            "Cadeia Mac Miller: hip-hop soul lo-fi caloroso, analog Tape suave, Short Plate e Chorus sutil de estúdio.",
+            "Mac Miller chain: soulful warm lo-fi hip-hop presence, analog Tape glue, gentle Plate & soft stereo Chorus.",
+            {
+                { pid::tuneRetuneSpeed, 22.0f }, { pid::tuneHumanize, 64.0f }, { pid::tuneFlexTune, 48.0f }, { pid::tuneVibrato, 78.0f }, { pid::tuneAmount, 100.0f },
+                { pid::deesserAmount, 36.0f }, { pid::eqCharacter, 3.0f }, { pid::eqLowCut, 84.0f }, { pid::eqLowGain, 1.6f }, { pid::eqHighGain, 1.4f }, { pid::eqAir, 18.0f },
+                { pid::compCharacter, 2.0f }, { pid::compAmount, 54.0f }, { pid::tapeAmount, 34.0f },
+                { pid::reverbType, 1.0f }, { pid::reverbMix, 18.0f }, { pid::reverbTime, 1.7f }, { pid::spaceDuck, 46.0f },
+                { pid::fxOn, 1.0f }, { pid::fx1Type, 2.0f }, { pid::fx1Amount, 16.0f }, { pid::inputGain, 1.2f }, { pid::outputGain, -0.3f }
+            }
+        },
+        {
+            "Cigarettes After Sex",
+            { "cigarettes after sex", "cas", "apocalypse", "k cigarettes", "sweet cas" },
+            "Cadeia Cigarettes After Sex: dream-pop etéreo em Shimmer longo, ar sussurrado suave e largura hipnótica.",
+            "Cigarettes After Sex chain: hypnotic monochrome dream-pop, velvet whisper highs, deep Shimmer & soft Ensemble.",
+            {
+                { pid::tuneRetuneSpeed, 24.0f }, { pid::tuneHumanize, 68.0f }, { pid::tuneFlexTune, 50.0f }, { pid::tuneVibrato, 82.0f }, { pid::tuneAmount, 100.0f },
+                { pid::deesserAmount, 46.0f }, { pid::eqCharacter, 3.0f }, { pid::eqLowCut, 84.0f }, { pid::eqLowGain, 1.5f }, { pid::eqHighGain, 1.8f }, { pid::eqAir, 32.0f },
+                { pid::compCharacter, 1.0f }, { pid::compAmount, 52.0f }, { pid::tapeAmount, 28.0f },
+                { pid::reverbType, 7.0f }, { pid::reverbMix, 34.0f }, { pid::reverbTime, 3.8f }, { pid::reverbTone, -14.0f }, { pid::spaceDuck, 44.0f },
+                { pid::fxOn, 1.0f }, { pid::fx1Type, 5.0f }, { pid::fx1Amount, 24.0f }, { pid::inputGain, 1.0f }, { pid::outputGain, -0.2f }
+            }
+        },
+        {
+            "Conan Gray",
+            { "conan gray", "heather", "maniac conan", "alley rose" },
+            "Cadeia Conan Gray: pop alternativo emocional brilhante, 1/8D stereo delay e Hall espaçoso de balada.",
+            "Conan Gray chain: emotional alt-pop shine, soaring crisp Plate/Hall, 1/8D throws & melodic pitch polish.",
+            {
+                { pid::tuneRetuneSpeed, 38.0f }, { pid::tuneHumanize, 46.0f }, { pid::tuneFlexTune, 34.0f }, { pid::tuneVibrato, 66.0f }, { pid::tuneAmount, 100.0f },
+                { pid::deesserAmount, 42.0f }, { pid::eqCharacter, 6.0f }, { pid::eqLowCut, 94.0f }, { pid::eqHighGain, 2.4f }, { pid::eqAir, 34.0f },
+                { pid::compCharacter, 0.0f }, { pid::compAmount, 56.0f }, { pid::glueAmount, 36.0f },
+                { pid::reverbType, 5.0f }, { pid::reverbMix, 23.0f }, { pid::reverbTime, 2.2f }, { pid::spaceDuck, 50.0f },
+                { pid::delayOn, 1.0f }, { pid::delaySyncDiv, 7.0f }, { pid::delayMix, 14.0f }, { pid::delayDuck, 52.0f },
+                { pid::inputGain, 1.4f }, { pid::outputGain, -0.4f }
+            }
+        },
+        {
+            "The Marias",
+            { "the marias", "marias", "no one noticed", "carino marias" },
+            "Cadeia The Marías: indie-jazz psicadélico íntimo, ar próximo de fita, Chamber quente e Chorus sedoso.",
+            "The Marias chain: silky intimate indie-soul breathiness, warm analog Tape, smooth Chamber & subtle Chorus.",
+            {
+                { pid::tuneRetuneSpeed, 20.0f }, { pid::tuneHumanize, 72.0f }, { pid::tuneFlexTune, 56.0f }, { pid::tuneVibrato, 86.0f }, { pid::tuneAmount, 100.0f },
+                { pid::deesserAmount, 44.0f }, { pid::eqCharacter, 3.0f }, { pid::eqLowCut, 82.0f }, { pid::eqLowGain, 1.6f }, { pid::eqHighGain, 1.6f }, { pid::eqAir, 28.0f },
+                { pid::compCharacter, 1.0f }, { pid::compAmount, 48.0f }, { pid::tapeAmount, 30.0f },
+                { pid::reverbType, 8.0f }, { pid::reverbMix, 24.0f }, { pid::reverbTime, 2.3f }, { pid::reverbTone, -16.0f }, { pid::spaceDuck, 46.0f },
+                { pid::fxOn, 1.0f }, { pid::fx1Type, 2.0f }, { pid::fx1Amount, 18.0f }, { pid::inputGain, 1.0f }, { pid::outputGain, -0.2f }
+            }
+        },
+        {
+            "Clairo",
+            { "clairo", "bags clairo", "sofia clairo", "sexy to someone" },
+            "Cadeia Clairo: bedroom-pop doce e quente, fita acolhedora, Room íntimo e presença suave.",
+            "Clairo chain: warm intimate bedroom-pop, gentle Tape glow, light Soft-Room & delicate air.",
+            {
+                { pid::tuneRetuneSpeed, 18.0f }, { pid::tuneHumanize, 74.0f }, { pid::tuneFlexTune, 58.0f }, { pid::tuneVibrato, 88.0f }, { pid::tuneAmount, 100.0f },
+                { pid::deesserAmount, 40.0f }, { pid::eqCharacter, 3.0f }, { pid::eqLowCut, 84.0f }, { pid::eqHighCut, 16500.0f }, { pid::eqLowGain, 1.2f }, { pid::eqAir, 20.0f },
+                { pid::compCharacter, 2.0f }, { pid::compAmount, 46.0f }, { pid::tapeAmount, 32.0f },
+                { pid::reverbType, 4.0f }, { pid::reverbMix, 17.0f }, { pid::reverbTime, 1.4f }, { pid::spaceDuck, 44.0f },
+                { pid::inputGain, 1.0f }, { pid::outputGain, 0.0f }
+            }
+        },
+        {
+            "Omar Apollo",
+            { "omar apollo", "evergreen omar", "dispose of me" },
+            "Cadeia Omar Apollo: R&B alt-falsetto brilhante, calor Silk, Chamber aveludado e Chorus cristalino.",
+            "Omar Apollo chain: expressive alt-R&B falsetto glow, Silk midrange warmth, lush Chamber & subtle Chorus.",
+            {
+                { pid::tuneRetuneSpeed, 26.0f }, { pid::tuneHumanize, 64.0f }, { pid::tuneFlexTune, 48.0f }, { pid::tuneVibrato, 80.0f }, { pid::tuneAmount, 100.0f },
+                { pid::deesserAmount, 38.0f }, { pid::eqCharacter, 3.0f }, { pid::eqLowCut, 86.0f }, { pid::eqLowGain, 1.4f }, { pid::eqHighGain, 2.0f }, { pid::eqAir, 28.0f },
+                { pid::compCharacter, 1.0f }, { pid::compAmount, 52.0f }, { pid::tapeAmount, 24.0f },
+                { pid::reverbType, 8.0f }, { pid::reverbMix, 23.0f }, { pid::reverbTime, 2.1f }, { pid::spaceDuck, 48.0f },
+                { pid::fxOn, 1.0f }, { pid::fx1Type, 2.0f }, { pid::fx1Amount, 20.0f }, { pid::inputGain, 1.2f }, { pid::outputGain, -0.3f }
+            }
+        },
+        // ---- Additional Artist Eras ----
+        {
+            "The Weeknd 2020 (After Hours)",
+            { "the weeknd 2020", "weeknd 2020", "after hours", "blinding lights", "save your tears" },
+            "Era The Weeknd 2020 (After Hours): synthwave 80s neon, Plate cavernoso com Ducking, Chorus analógico e ar cristalino.",
+            "The Weeknd 2020 After Hours era: 80s neon synthwave lead, ducked Plate tail, stereo Chorus & laser Air.",
+            {
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 42.0f }, { pid::tuneHumanize, 44.0f }, { pid::tuneFlexTune, 32.0f }, { pid::tuneVibrato, 66.0f }, { pid::tuneAmount, 100.0f },
+                { pid::deesserAmount, 42.0f }, { pid::eqCharacter, 6.0f }, { pid::eqLowCut, 96.0f }, { pid::eqHighGain, 2.4f }, { pid::eqAir, 36.0f },
+                { pid::compCharacter, 0.0f }, { pid::compAmount, 60.0f }, { pid::glueAmount, 40.0f }, { pid::tapeAmount, 24.0f },
+                { pid::reverbType, 5.0f }, { pid::reverbMix, 27.0f }, { pid::reverbTime, 2.6f }, { pid::spaceDuck, 56.0f },
+                { pid::delayOn, 1.0f }, { pid::delaySyncDiv, 7.0f }, { pid::delayMix, 16.0f }, { pid::delayDuck, 58.0f },
+                { pid::fxOn, 1.0f }, { pid::fx1Type, 2.0f }, { pid::fx1Amount, 24.0f }, { pid::inputGain, 1.4f }, { pid::outputGain, -0.4f }
+            }
+        },
+        {
+            "Drake 2011 (Take Care)",
+            { "drake 2011", "take care", "marvins room", "headlines" },
+            "Era Drake 2011 (Take Care): OVO submerso clássico, agudos filtrados quentes, Dark Hall longo e calor de consola.",
+            "Drake 2011 Take Care era: classic underwater OVO low-pass warmth, heavy Opto sustain & deep Dark Hall.",
+            {
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 44.0f }, { pid::tuneHumanize, 42.0f }, { pid::tuneFlexTune, 32.0f }, { pid::tuneVibrato, 62.0f }, { pid::tuneAmount, 100.0f },
+                { pid::deesserAmount, 36.0f }, { pid::eqCharacter, 3.0f }, { pid::eqLowCut, 80.0f }, { pid::eqHighCut, 14500.0f }, { pid::eqLowGain, 2.2f }, { pid::eqAir, 12.0f },
+                { pid::compCharacter, 1.0f }, { pid::compAmount, 58.0f }, { pid::tapeAmount, 34.0f },
+                { pid::reverbType, 2.0f }, { pid::reverbMix, 24.0f }, { pid::reverbTime, 2.4f }, { pid::reverbTone, -36.0f }, { pid::spaceDuck, 50.0f },
+                { pid::inputGain, 1.4f }, { pid::outputGain, -0.4f }
+            }
+        },
+        {
+            "Kanye West 2008 (808s)",
+            { "kanye 2008", "kanye west 2008", "808s", "heartless kanye", "love lockdown" },
+            "Era Kanye West 2008 (808s): Auto-Tune icónico duro e robótico (96%), Chamber melancólico e brilho limpo.",
+            "Kanye West 2008 808s era: iconic raw robotic hard-tune, stark cold Chamber & clean modern slap.",
+            {
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 96.0f }, { pid::tuneHumanize, 6.0f }, { pid::tuneFlexTune, 4.0f }, { pid::tuneVibrato, 10.0f }, { pid::tuneAmount, 100.0f },
+                { pid::deesserAmount, 42.0f }, { pid::eqCharacter, 1.0f }, { pid::eqLowCut, 98.0f }, { pid::eqMidFreq, 2500.0f }, { pid::eqMidGain, 2.0f }, { pid::eqAir, 26.0f },
+                { pid::compCharacter, 0.0f }, { pid::compAmount, 62.0f },
+                { pid::reverbType, 8.0f }, { pid::reverbMix, 25.0f }, { pid::reverbTime, 2.5f }, { pid::spaceDuck, 46.0f },
+                { pid::inputGain, 1.4f }, { pid::outputGain, -0.5f }
+            }
+        },
+        {
+            "BGV - The Weeknd Falsetto Cloud",
+            { "bgv weeknd", "weeknd backing", "weeknd harmony", "coro weeknd" },
+            "BGV Estilo The Weeknd: nuvem estéreo larga em falsete, cortes de presença para dar espaço ao Lead e Shimmer fundo.",
+            "The Weeknd style BGV cloud: ultra-wide Ensemble falsetto wash, carved 2.8 kHz pocket & lush ducked Shimmer.",
+            {
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 58.0f }, { pid::tuneHumanize, 32.0f }, { pid::tuneFlexTune, 24.0f }, { pid::tuneAmount, 100.0f },
+                { pid::deesserAmount, 48.0f }, { pid::eqCharacter, 3.0f }, { pid::eqLowCut, 180.0f }, { pid::eqMidFreq, 2800.0f }, { pid::eqMidGain, -2.6f }, { pid::eqAir, 24.0f },
+                { pid::compCharacter, 2.0f }, { pid::compAmount, 62.0f },
+                { pid::reverbType, 7.0f }, { pid::reverbMix, 44.0f }, { pid::reverbTime, 3.4f }, { pid::spaceDuck, 68.0f },
+                { pid::fxOn, 1.0f }, { pid::fx1Type, 5.0f }, { pid::fx1Amount, 48.0f }, { pid::fx2Type, 1.0f }, { pid::fx2Amount, 52.0f },
+                { pid::inputGain, 0.6f }, { pid::outputGain, -2.5f }
+            }
+        },
+        {
+            "BGV - Michael Jackson Tight Stack",
+            { "bgv michael jackson", "mj backing", "mj harmony", "coro michael jackson" },
+            "BGV Estilo Michael Jackson: coro compacto e cintilante tipo Thriller/Bad, compressão firme e Chorus estéreo preciso.",
+            "Michael Jackson style BGV stack: tight sparkling Thriller harmony bed with controlled highs & crisp Ensemble width.",
+            {
+                { pid::tuneRetuneSpeed, 34.0f }, { pid::tuneHumanize, 46.0f }, { pid::tuneFlexTune, 36.0f }, { pid::tuneAmount, 100.0f },
+                { pid::deesserAmount, 50.0f }, { pid::eqCharacter, 4.0f }, { pid::eqLowCut, 165.0f }, { pid::eqMidFreq, 2500.0f }, { pid::eqMidGain, -1.8f }, { pid::eqAir, 32.0f },
+                { pid::compCharacter, 5.0f }, { pid::compAmount, 64.0f }, { pid::glueAmount, 48.0f },
+                { pid::reverbType, 1.0f }, { pid::reverbMix, 24.0f }, { pid::reverbTime, 1.6f }, { pid::spaceDuck, 56.0f },
+                { pid::fxOn, 1.0f }, { pid::fx1Type, 2.0f }, { pid::fx1Amount, 36.0f }, { pid::fx2Type, 1.0f }, { pid::fx2Amount, 44.0f },
+                { pid::inputGain, 0.8f }, { pid::outputGain, -2.2f }
+            }
+        },
+        {
+            "BGV - Travis Scott Dark Adlibs",
+            { "bgv travis", "travis adlibs", "adlib travis scott", "coro travis" },
+            "BGV Adlibs Estilo Travis Scott: hard-tune máximo + Phaser espacial + Hall sombrio + Delay ping-pong sincronizado.",
+            "Travis Scott Dark Adlibs chain: crisp hard-tune, swirling Phaser, drenched Dark Hall & synced 1/4D throws.",
+            {
+                { pid::tuneScale, 2.0f }, { pid::tuneRetuneSpeed, 94.0f }, { pid::tuneHumanize, 8.0f }, { pid::tuneFlexTune, 6.0f }, { pid::tuneAmount, 100.0f },
+                { pid::deesserAmount, 44.0f }, { pid::eqCharacter, 1.0f }, { pid::eqLowCut, 220.0f }, { pid::eqHighCut, 11500.0f }, { pid::eqMidFreq, 2200.0f }, { pid::eqMidGain, -2.0f },
+                { pid::compCharacter, 5.0f }, { pid::compAmount, 68.0f },
+                { pid::reverbType, 2.0f }, { pid::reverbMix, 42.0f }, { pid::reverbTime, 3.2f }, { pid::reverbTone, -34.0f }, { pid::spaceDuck, 58.0f },
+                { pid::delayOn, 1.0f }, { pid::delaySyncDiv, 4.0f }, { pid::delayMix, 28.0f }, { pid::delayFeedback, 46.0f }, { pid::delayDuck, 64.0f },
+                { pid::fxOn, 1.0f }, { pid::fx1Type, 4.0f }, { pid::fx1Amount, 34.0f }, { pid::fx2Type, 1.0f }, { pid::fx2Amount, 46.0f },
+                { pid::inputGain, 0.8f }, { pid::outputGain, -2.0f }
             }
         }
     };
@@ -1902,15 +2269,13 @@ void applyKeyAndScale(const juce::String& norm,
             "Tonalidad en ", "Tonalité en ", "Tonart ", "Tonalità in ")
             + juce::String(keys[static_cast<size_t>(chosenKey)]) + " " + scName);
     }
-    else if (matchedFull && profile.hasSignal && profile.keyConfidence > 0.38f)
+    else if (matchedFull && profile.hasSignal && profile.keyConfidence > 0.55f)
     {
-        setP(pid::tuneKey, static_cast<float>(std::clamp(profile.detectedKey, 0, 11)));
-        setP(pid::tuneScale, static_cast<float>(std::clamp(profile.detectedScale, 1, 2)));
         const auto& keys = voxcraft::params::keyChoices();
         notes.push_back(localizedReply(lang,
-            "Tom detetado automaticamente: ", "Auto-matched detected key: ",
-            "Tono detectado automáticamente: ", "Tonalité détectée auto : ",
-            "Tonart automatisch erkannt: ", "Tonalità rilevata automaticamente: ")
+            "Sugestão de tom detetado (não aplicado auto): ", "Suggested key (not auto-applied): ",
+            "Tono sugerido (no aplicado auto): ", "Tonalité suggérée (non appliquée auto) : ",
+            "Erkannte Tonart (nicht automatisch gesetzt): ", "Tonalità suggerita (non applicata auto): ")
             + juce::String(keys[static_cast<size_t>(std::clamp(profile.detectedKey, 0, 11))])
             + (profile.detectedScale == 1 ? " Maj" : " Min"));
     }
@@ -2351,6 +2716,34 @@ bool applyIncrementalTweaks(const juce::String& norm,
         any = true;
     }
 
+    if (hitAny(norm, { "delay duck", "duck delay", "ducking no delay", "menos delay na voz", "sidechain delay" }))
+    {
+        setP(pid::spaceOn, 1.0f);
+        setP(pid::delayOn, 1.0f);
+        scaledDelta(pid::delayDuck, 22.0f);
+        notes.push_back(localizedReply(lang,
+            "Delay Ducking reforçado para limpar a voz principal",
+            "Boosted Delay Ducking for cleaner lead intelligibility",
+            "Reforzado el Delay Ducking para voz principal clara",
+            "Delay Ducking renforcé pour plus de clarté vocale",
+            "Delay-Ducking für klaren Lead-Gesang erhöht",
+            "Delay Ducking rafforzato per maggiore chiarezza"));
+        any = true;
+    }
+    else if (hitAny(norm, { "reverb duck", "duck reverb", "ducking no reverb", "sidechain reverb" }))
+    {
+        setP(pid::spaceOn, 1.0f);
+        scaledDelta(pid::spaceDuck, 22.0f);
+        notes.push_back(localizedReply(lang,
+            "Reverb Ducking reforçado para manter a voz na frente",
+            "Boosted Reverb Ducking to keep lead vocal upfront",
+            "Reforzado el Reverb Ducking para voz al frente",
+            "Reverb Ducking renforcé pour garder la voix devant",
+            "Reverb-Ducking für direkte Präsenz erhöht",
+            "Reverb Ducking rafforzato per voce in primo piano"));
+        any = true;
+    }
+
     // Specific Delay Sync divisions ("delay 1/8", "delay 1/4", "1/16", "dotted", "slapback")
     if (hitAny(norm, { "delay 1/16", "1/16 delay", "delay 1/8 dotted", "1/8 dotted", "delay pontuado", "delay 1/8", "1/8 delay",
                        "delay 1/4 dotted", "1/4 dotted", "delay 1/4", "1/4 delay", "delay 1/2", "1/2 delay", "slapback", "slap delay" }))
@@ -2541,7 +2934,7 @@ AIMixResult LocalMixEngine::process(const juce::String& request,
     AIMixResult res;
     res.success = true;
     res.usedCloud = false;
-    res.providerLabel = "Offline Smart Engine v4";
+    res.providerLabel = "Offline Smart Engine v5";
 
     const juce::String norm = normalizeAscii(request);
     const PromptLang lang = detectPromptLanguage(norm);
@@ -2655,7 +3048,7 @@ AIMixResult LocalMixEngine::process(const juce::String& request,
         for (const auto& spec : voxcraft::params::getAllSpecs())
         {
             const juce::String id(spec.id);
-            if (id == pid::tuneMode || id == pid::autoGain || id == pid::masterBypass)
+            if (id == pid::tuneMode || id == pid::autoGain || id == pid::masterBypass || id == pid::recMuteMode)
                 continue;
 
             const float va = mapA.count(id) ? mapA[id] : spec.defaultVal;
@@ -2813,7 +3206,7 @@ AIMixResult LocalMixEngine::process(const juce::String& request,
             matchedDisplayName = "Warm R&B";
             resetToCleanTemplate(setParam);
             setParam(pid::tuneScale, 2.0f); setParam(pid::tuneRetuneSpeed, 42.0f);
-            setParam(pid::tuneHumanize, 48.0f); setParam(pid::tuneFlexTune, 34.0f); setParam(pid::tuneVibrato, 66.0f); setParam(pid::tuneAmount, 86.0f);
+            setParam(pid::tuneHumanize, 48.0f); setParam(pid::tuneFlexTune, 34.0f); setParam(pid::tuneVibrato, 66.0f); setParam(pid::tuneAmount, 100.0f);
             setParam(pid::eqCharacter, 3.0f); setParam(pid::eqLowCut, 84.0f); setParam(pid::eqLowGain, 1.2f);
             setParam(pid::eqHighGain, 1.6f); setParam(pid::eqAir, 24.0f);
             setParam(pid::compCharacter, 1.0f); setParam(pid::compAmount, 50.0f); setParam(pid::glueAmount, 34.0f); setParam(pid::tapeAmount, 28.0f);
@@ -2833,7 +3226,7 @@ AIMixResult LocalMixEngine::process(const juce::String& request,
             matchedDisplayName = "Melodic Trap";
             resetToCleanTemplate(setParam);
             setParam(pid::tuneScale, 2.0f); setParam(pid::tuneRetuneSpeed, 80.0f);
-            setParam(pid::tuneHumanize, 16.0f); setParam(pid::tuneFlexTune, 12.0f); setParam(pid::tuneVibrato, 28.0f); setParam(pid::tuneAmount, 96.0f);
+            setParam(pid::tuneHumanize, 16.0f); setParam(pid::tuneFlexTune, 12.0f); setParam(pid::tuneVibrato, 28.0f); setParam(pid::tuneAmount, 100.0f);
             setParam(pid::eqCharacter, 1.0f); setParam(pid::eqLowCut, 100.0f); setParam(pid::eqLowGain, -1.2f);
             setParam(pid::eqMidFreq, 2500.0f); setParam(pid::eqMidGain, 1.8f); setParam(pid::eqHighGain, 2.2f); setParam(pid::eqAir, 26.0f);
             setParam(pid::compCharacter, 0.0f); setParam(pid::compAmount, 62.0f); setParam(pid::glueAmount, 36.0f);
@@ -2853,7 +3246,7 @@ AIMixResult LocalMixEngine::process(const juce::String& request,
             matchedDisplayName = "Modern Radio Pop";
             resetToCleanTemplate(setParam);
             setParam(pid::tuneRetuneSpeed, 34.0f);
-            setParam(pid::tuneHumanize, 52.0f); setParam(pid::tuneFlexTune, 36.0f); setParam(pid::tuneVibrato, 70.0f); setParam(pid::tuneAmount, 84.0f);
+            setParam(pid::tuneHumanize, 52.0f); setParam(pid::tuneFlexTune, 36.0f); setParam(pid::tuneVibrato, 70.0f); setParam(pid::tuneAmount, 100.0f);
             setParam(pid::eqCharacter, 6.0f); setParam(pid::eqLowCut, 96.0f); setParam(pid::eqHighGain, 2.2f); setParam(pid::eqAir, 32.0f);
             setParam(pid::compCharacter, 0.0f); setParam(pid::compAmount, 54.0f); setParam(pid::glueAmount, 34.0f);
             setParam(pid::reverbType, 1.0f); setParam(pid::reverbMix, 17.0f); setParam(pid::reverbTime, 1.6f);

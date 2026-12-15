@@ -5,18 +5,20 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <vector>
 
 namespace voxcraft::dsp
 {
 
 struct CleanupParams
 {
-    bool  active        = true;
-    float deesserAmount = 25.0f;   // 0..100 %
-    float deesserFocus  = 6800.0f; // 4000..10500 Hz
-    float gateThreshold = -58.0f;  // -80..-12 dB
-    float gateAmount    = 35.0f;   // 0..100 %
-    float gateRelease   = 140.0f;  // 25..500 ms
+    bool  active          = true;
+    bool  studioLookahead = true;    // 2 ms Gate Lookahead in Studio HQ mode, 0 ms in Live
+    float deesserAmount   = 25.0f;   // 0..100 %
+    float deesserFocus    = 6800.0f; // 4000..10500 Hz
+    float gateThreshold   = -58.0f;  // -80..-12 dB
+    float gateAmount      = 35.0f;   // 0..100 %
+    float gateRelease     = 140.0f;  // 25..500 ms
 };
 
 struct CleanupWavePoint
@@ -34,6 +36,10 @@ public:
     void prepare(double newSampleRate)
     {
         sampleRate = std::max(8000.0, newSampleRate);
+        lookaheadSamples = std::clamp(static_cast<int>(std::round(sampleRate * 0.002)), 16, 256);
+        lookBufLen = std::max(512, lookaheadSamples + 32);
+        lookBuf[0].assign(static_cast<size_t>(lookBufLen), 0.0f);
+        lookBuf[1].assign(static_cast<size_t>(lookBufLen), 0.0f);
         reset();
     }
 
@@ -41,8 +47,12 @@ public:
     {
         for (auto& s : deessSideBp) s.reset();
         for (auto& s : deessSideLp) s.reset();
-        for (auto& s : deessBell)   s.reset();
+        for (auto& s : svfBell)     s.reset();
         for (auto& s : gateHp)      s.reset();
+
+        std::fill(lookBuf[0].begin(), lookBuf[0].end(), 0.0f);
+        std::fill(lookBuf[1].begin(), lookBuf[1].end(), 0.0f);
+        lookWritePos = 0;
 
         sibEnv = 0.0f;
         bodyEnv = 0.0f;
@@ -63,6 +73,11 @@ public:
         gateOpenAtomic.store(false, std::memory_order_relaxed);
     }
 
+    int getLatencySamples(bool active, bool studioLookahead) const noexcept
+    {
+        return (active && studioLookahead) ? lookaheadSamples : 0;
+    }
+
     void process(juce::AudioBuffer<float>& buffer, int numSamples, const CleanupParams& p)
     {
         if (numSamples <= 0)
@@ -79,7 +94,6 @@ public:
 
         const int numCh = std::min(2, buffer.getNumChannels());
 
-        // Update static sidechain filters when focus changes
         if (std::abs(p.deesserFocus - lastFocus) > 10.0f)
         {
             lastFocus = p.deesserFocus;
@@ -96,18 +110,17 @@ public:
         const float deessNorm = std::clamp(p.deesserAmount / 100.0f, 0.0f, 1.0f);
         const float gateNorm  = std::clamp(p.gateAmount / 100.0f, 0.0f, 1.0f);
 
-        // Precomputed time constants (zero exp() inside inner loop)
         const float sibAtk  = 1.0f - std::exp(-1.0f / (0.0012f * sr));
         const float sibRel  = 1.0f - std::exp(-1.0f / (0.035f  * sr));
         const float bodyAtk = 1.0f - std::exp(-1.0f / (0.006f  * sr));
         const float bodyRel = 1.0f - std::exp(-1.0f / (0.065f  * sr));
 
-        const float gateDetAtk = 1.0f - std::exp(-1.0f / (0.002f * sr));
+        const float gateDetAtk = 1.0f - std::exp(-1.0f / (0.0012f * sr));
         const float gateDetRel = 1.0f - std::exp(-1.0f / (0.048f * sr));
         const float dAtk       = 1.0f - std::exp(-1.0f / (0.0014f * sr));
         const float dRel       = 1.0f - std::exp(-1.0f / (0.042f  * sr));
 
-        const float gAtk    = 1.0f - std::exp(-1.0f / (0.0035f * sr));
+        const float gAtk    = 1.0f - std::exp(-1.0f / (0.0022f * sr));
         const float gRelSec = std::clamp(p.gateRelease, 20.0f, 600.0f) * 0.001f;
         const float gRel    = 1.0f - std::exp(-1.0f / (gRelSec * sr));
         const int   holdSamples = static_cast<int>(0.040f * sr);
@@ -119,19 +132,36 @@ public:
         float maxDeessReductionDb = 0.0f;
         float maxGateReductionDb  = 0.0f;
 
-        const float focusHz = std::clamp(p.deesserFocus, 3500.0f, static_cast<float>(sampleRate * 0.42));
-        float currentBellDb = 0.0f;
+        const double focusHz = static_cast<double>(std::clamp(p.deesserFocus, 3500.0f, static_cast<float>(sampleRate * 0.42)));
+        const double svfG    = std::tan(3.14159265358979323846 * focusHz / sampleRate);
+        const double svfQ    = 1.85;
 
         float* ch0 = buffer.getWritePointer(0);
         float* ch1 = (numCh > 1) ? buffer.getWritePointer(1) : nullptr;
+        const int delaySamp = (p.studioLookahead && lookBufLen > 0) ? lookaheadSamples : 0;
 
         for (int i = 0; i < numSamples; ++i)
         {
-            const float xL = ch0[i];
-            const float xR = ch1 ? ch1[i] : xL;
-            const float mono = 0.5f * (xL + xR);
+            const float inL = ch0[i];
+            const float inR = ch1 ? ch1[i] : inL;
+            const float mono = 0.5f * (inL + inR);
 
-            // 1. Gate detector (sidechain HPF @ 110Hz so mic stand rumble doesn't open gate)
+            // 1. Lookahead Gate (detects on undelayed input, delays audio by 2 ms in Studio HQ to protect plosives/attacks)
+            float xL = inL;
+            float xR = inR;
+            if (lookBufLen > 0)
+            {
+                lookBuf[0][static_cast<size_t>(lookWritePos)] = inL;
+                lookBuf[1][static_cast<size_t>(lookWritePos)] = inR;
+                if (delaySamp > 0)
+                {
+                    const int rPos = (lookWritePos - delaySamp + lookBufLen) % lookBufLen;
+                    xL = lookBuf[0][static_cast<size_t>(rPos)];
+                    xR = lookBuf[1][static_cast<size_t>(rPos)];
+                }
+                lookWritePos = (lookWritePos + 1) % lookBufLen;
+            }
+
             const float gSide = std::abs(gateHp[0].process(mono));
             gateEnv += ((gSide > gateEnv) ? gateDetAtk : gateDetRel) * (gSide - gateEnv);
 
@@ -169,7 +199,6 @@ public:
             const float gCoeff = (targetGateGain > gateGainSmooth) ? gAtk : gRel;
             gateGainSmooth += gCoeff * (targetGateGain - gateGainSmooth);
 
-            // Apply gate
             float yL = xL * gateGainSmooth;
             float yR = xR * gateGainSmooth;
             const float gatedMono = 0.5f * (yL + yR);
@@ -181,7 +210,7 @@ public:
                     maxGateReductionDb = gDb;
             }
 
-            // 2. Relative Surgical De-Esser detector (keeps vocal air untouched between S's)
+            // 2. Cytomic ZDF/SVF Relative Surgical De-Esser (sample-accurate modulation with zero biquad zipper!)
             const float sibSample  = std::abs(deessSideBp[0].process(gatedMono));
             const float bodySample = std::abs(deessSideLp[0].process(gatedMono));
 
@@ -219,18 +248,13 @@ public:
                 inEssEvent = false;
             }
 
-            if ((i & 15) == 0 || std::abs(reductionDbNow - currentBellDb) > 0.35f)
-            {
-                currentBellDb = reductionDbNow;
-                for (int ch = 0; ch < numCh; ++ch)
-                    deessBell[ch].setBell(sampleRate, focusHz, 1.85, currentBellDb);
-            }
-
-            yL = deessBell[0].process(yL);
+            // Continuous Cytomic SVF bell per sample (A = 10^(gainDb/40))
+            const double A = (reductionDbNow < -0.02f) ? std::pow(10.0, static_cast<double>(reductionDbNow) / 40.0) : 1.0;
+            yL = svfBell[0].processBell(yL, svfG, svfQ, A);
             ch0[i] = yL;
             if (ch1)
             {
-                yR = deessBell[1].process(yR);
+                yR = svfBell[1].processBell(yR, svfG, svfQ, A);
                 ch1[i] = yR;
             }
 
@@ -270,6 +294,31 @@ public:
     }
 
 private:
+    struct CytomicSvf
+    {
+        double ic1eq = 0.0;
+        double ic2eq = 0.0;
+
+        void reset() noexcept { ic1eq = ic2eq = 0.0; }
+
+        inline float processBell(float x, double g, double q, double A) noexcept
+        {
+            const double k = 1.0 / (q * std::max(0.1, A));
+            const double a1 = 1.0 / (1.0 + g * (g + k));
+            const double a2 = g * a1;
+            const double a3 = g * a2;
+
+            const double v3 = static_cast<double>(x) - ic2eq;
+            const double v1 = a1 * ic1eq + a2 * v3;
+            const double v2 = ic2eq + a2 * ic1eq + a3 * v3;
+            ic1eq = 2.0 * v1 - ic1eq;
+            ic2eq = 2.0 * v2 - ic2eq;
+
+            const double m1 = k * (A * A - 1.0);
+            return static_cast<float>(static_cast<double>(x) + m1 * v1);
+        }
+    };
+
     struct Biquad
     {
         double b0 = 1.0, b1 = 0.0, b2 = 0.0, a1 = 0.0, a2 = 0.0;
@@ -327,35 +376,20 @@ private:
             a1 = (-2.0 * cs) / a0;
             a2 = (1.0 - alpha) / a0;
         }
-
-        void setBell(double sr, double freq, double q, double gainDb) noexcept
-        {
-            if (std::abs(gainDb) < 0.02)
-            {
-                b0 = 1.0; b1 = b2 = a1 = a2 = 0.0;
-                return;
-            }
-            const double A = std::pow(10.0, gainDb / 40.0);
-            const double w0 = 2.0 * 3.14159265358979323846 * std::clamp(freq, 20.0, sr * 0.45) / sr;
-            const double cs = std::cos(w0);
-            const double sn = std::sin(w0);
-            const double alpha = sn / (2.0 * q);
-            const double a0 = 1.0 + alpha / A;
-            b0 = (1.0 + alpha * A) / a0;
-            b1 = (-2.0 * cs) / a0;
-            b2 = (1.0 - alpha * A) / a0;
-            a1 = (-2.0 * cs) / a0;
-            a2 = (1.0 - alpha / A) / a0;
-        }
     };
 
     double sampleRate = 48000.0;
     float lastFocus = -1.0f;
 
+    int lookaheadSamples = 96;
+    int lookBufLen = 512;
+    std::array<std::vector<float>, 2> lookBuf;
+    int lookWritePos = 0;
+
     std::array<Biquad, 2> deessSideBp;
     std::array<Biquad, 2> deessSideLp;
-    std::array<Biquad, 2> deessBell;
     std::array<Biquad, 2> gateHp;
+    std::array<CytomicSvf, 2> svfBell;
 
     float sibEnv = 0.0f;
     float bodyEnv = 0.0f;

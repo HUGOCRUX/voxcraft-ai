@@ -1,17 +1,15 @@
-# VoxCraft AI v4.0 — 3D Vocal Mixing Suite & AI Assistant (VST3 / AU / Standalone)
+# VoxCraft AI v5.0 — 3D Vocal Mixing Suite & AI Assistant (VST3 / AU / Standalone)
 
 Plugin de mistura vocal completo multiplataforma (**Windows, macOS e Linux**), compatível com **FL Studio, Ableton Live, Logic Pro, Cubase, Studio One, Bitwig, REAPER** e outras DAWs, em **7 idiomas** (`PT-PT`, `PT-BR`, `EN`, `ES`, `FR`, `DE`, `IT`).
 
-## Destaques VoxCraft AI v4.0
-1. **Tune Pro:** Correção natural/formant-safe em tempo real (`Signalsmith Stretch 1.4.0`), modo **Live** (`~30ms`) e **Studio HQ** (`6x overlap`), leitor CRT gigante da nota detetada + agulha de *cents*, piano de 11 escalas + escala interativa e **Octave Bend** (`-1 Oct` / `+1 Oct`).
-2. **Cleanup:** Osciloscópio CRT ao vivo com destaque de sibilância, contador clicável **ESSES CAUGHT**, indicador LED **GATE**, *Focus* fader tátil, De-Esser *split-band* e Gate suave.
-3. **Tone:** Analisador FFT pré/pós + curva EQ interativa em brilho neon, faders táteis **LOW CUT / HIGH CUT**, 8 caracteres de EQ e **Dynamic Air**.
-4. **Dynamics:** Medidor analógico CRT **VU Gain Reduction** com agulha, 6 caracteres de compressor (`Punch`, `Silk`, `Smooth`, `Warm`, `Dense`, `FET`), estágio **Magic Glue**, saturação **Tape** e **Exciter** (4x oversampling em Studio HQ).
-5. **Space:** Medidores LED segmentados **REVERB** e **DELAY**, tempo sincronizado ao BPM da DAW (`ms`), coluna **DUCK** em direto, fader **DARK/BRIGHT** e 14 algoritmos FDN + Shimmer.
-6. **FX Rack:** Ondas CRT duplas animadas + 2 slots simultâneos entre 10 efeitos com routing pré/pós Space (`+ SPACE`).
-7. **VoxBot 3D & IA v4.0 + Biblioteca de 196 Presets + Favoritos (`★`):**
-   - **196 Presets + 22 Eras de Artistas** (`JVKE`, `Bryant Barnes`, `XXXTENTACION 2016/2017/2018`, `Chris Grey`, `Alex Warren`, `Faouzia`, `The Weeknd`, `Drake`, `Travis Scott`, `ROSALÍA`, `Feid`, etc.) com pesquisa e Favoritos (`★`).
-   - **IA Offline Smart v4.0** com tolerância a erros de escrita (*fuzzy matching*), fusão híbrida de 2 artistas (`JVKE + Bryant Barnes`), comandos multilingues, **Auto-Fix** diagnóstico, **Ditado TALK** e **Cloud AI** opcional (**OpenAI, Gemini, Claude, Cloudflare Proxy/Ollama**) com memória conversacional.
+## Destaques VoxCraft AI v5.0
+1. **VoxBot 3D Multi-Pose & Raios Mágicos + Consola CRT:** Mascote 3D renderizada em 6 poses dentro de cápsula cilíndrica vidrada com **raios elétricos animados** disparados para cada botão/controlo ajustado, **8 temas visuais harmónicos** e **painel inferior contextual** dinâmico que muda conforme a aba ativa (`AI Home`, `Tune`, `Cleanup`, `Tone`, `Dynamics`, `Space`, `FX`, `Voice DNA`, `Settings`).
+2. **Tune Pro v5.0 (Ultra-Baixa Latência + Sem "2 Vozes"):**
+   - Modo **Live (`~5 ms` TD-PSOLA pitch-synchronous)** para gravação em direto sem eco incómodo e **Studio HQ (`8x Overlap Signalsmith`)** com alinhamento exato do **Octave Bend**.
+   - Controlo em série a **100%** (zero conflito de fase / zero efeito de voz duplicada), painel front-face limpo estilo console com botão **`AUTO-KEY (5s)`** dedicado (a análise **Voice DNA** nunca altera a tonalidade sozinha!) e secção **`PRO`** expansível.
+3. **REC MUTE (Gravar Sem Te Ouvires):** Alterna diretamente no HUD da tela entre `OFF`, `AUTO REC` (silencia monitor só enquanto a DAW grava) e `MUTE LIVE`. *Dica FL Studio:* no canal do Mixer usa **External input only** na gravação para gravar a voz seca sem monitorização duplicada.
+4. **Engenharia DSP Sénior:** De-Esser ZDF/SVF + Gate com lookahead Studio (2 ms), **Tone** com 2x Oversampling + corte dinâmico de lama (310 Hz), **Dynamics** com Sidechain HPF 110 Hz + saturação oversampled + True-Peak Limiter `4x` lookahead (1.5 ms), **Space** com ducking independente (**REV DUCK** e **DEL DUCK**), **FX** com interpolação Hermite e **Auto-Gain pós-gravação EBU R128**.
+5. **257 Presets Auditados + IA Offline v5.0:** Biblioteca completa revista para afinação limpa e gain staging adequado (`The Neighbourhood`, `Michael Jackson + 4 Eras`, `Arctic Monkeys`, `Tame Impala`, `Daniel Caesar`, `Kendrick Lamar`, `Cigarettes After Sex`, `BGVs` e muito mais), Browser 2 painéis com filtros *Vibe* (`Natural`, `Hard Tune`, `Dark`, `Bright`, `Lo-Fi`, `Wide`), **Ditado TALK** e **Cloud AI** opcional (**OpenAI, Gemini, Claude, Cloudflare Proxy/Ollama**).
 
 ---
 

@@ -46,7 +46,11 @@ public:
         lastStableVoicedMidi = 0.0f;
         octaveHoldCounter = 0;
         lastEstimate = {};
+        stabAnchorMidi = 0.0f;
+        stableRunHops = 0;
+        unvoicedRunHops = 0;
         chromaHistogram.fill(0.0f);
+        phraseEndChroma.fill(0.0f);
     }
 
     void setVoiceType(int voiceType) noexcept
@@ -81,8 +85,16 @@ public:
     PitchEstimate getEstimate() const noexcept { return lastEstimate; }
 
     std::array<float, 12> getChromaHistogram() const noexcept { return chromaHistogram; }
+    std::array<float, 12> getPhraseEndChromaHistogram() const noexcept { return phraseEndChroma; }
 
-    void resetChromaHistogram() noexcept { chromaHistogram.fill(0.0f); }
+    void resetChromaHistogram() noexcept
+    {
+        chromaHistogram.fill(0.0f);
+        phraseEndChroma.fill(0.0f);
+        stabAnchorMidi = 0.0f;
+        stableRunHops = 0;
+        unvoicedRunHops = 0;
+    }
 
     static float hzToMidi(float hz, float refA4Hz = 440.0f) noexcept
     {
@@ -265,8 +277,8 @@ private:
             return;
         }
 
-        // Stateless vocal fundamental pre-filter matched to active range
-        const float hpCut = std::max(45.0f, minFreqHz * 0.85f);
+        // Stateless vocal fundamental pre-filter (72 Hz rumble floor + active range)
+        const float hpCut = std::max(72.0f, minFreqHz * 0.88f);
         const float lpCut = std::min(static_cast<float>(sampleRate * 0.42), maxFreqHz * 1.15f);
         const float hpAlpha = std::exp(-2.0f * 3.14159265f * hpCut / static_cast<float>(sampleRate));
         const float lpAlpha = 1.0f - std::exp(-2.0f * 3.14159265f * lpCut / static_cast<float>(sampleRate));
@@ -335,6 +347,17 @@ private:
             {
                 lastEstimate.voiced = false;
                 lastEstimate.confidence = std::clamp(1.0f - minVal, 0.0f, 1.0f);
+                ++unvoicedRunHops;
+                if (unvoicedRunHops == 6 && stableRunHops >= 80 && stabAnchorMidi > 10.0f)
+                {
+                    const int lastPc = ((static_cast<int>(std::round(stabAnchorMidi)) % 12) + 12) % 12;
+                    phraseEndChroma[static_cast<size_t>(lastPc)] += 2.5f;
+                }
+                if (unvoicedRunHops > 8)
+                {
+                    stableRunHops = 0;
+                    stabAnchorMidi = 0.0f;
+                }
                 return;
             }
         }
@@ -411,9 +434,45 @@ private:
         if (lastEstimate.voiced)
         {
             lastStableVoicedMidi = stableMidi;
-            const int pc = ((static_cast<int>(std::round(stableMidi)) % 12) + 12) % 12;
-            const float weight = confidence * std::min(rms * 4.0f, 1.0f);
-            chromaHistogram[static_cast<size_t>(pc)] += weight;
+            unvoicedRunHops = 0;
+            if (confidence > 0.63f)
+            {
+                const float weight = confidence * std::min(rms * 4.0f, 1.0f);
+                if (stabAnchorMidi > 10.0f && std::abs(stableMidi - stabAnchorMidi) <= 0.42f)
+                {
+                    ++stableRunHops;
+                    stabAnchorMidi = stabAnchorMidi * 0.85f + stableMidi * 0.15f;
+                    if (stableRunHops >= 8) // reject glides/slides; accumulate only steady pitched notes
+                    {
+                        const int pc = ((static_cast<int>(std::round(stabAnchorMidi)) % 12) + 12) % 12;
+                        chromaHistogram[static_cast<size_t>(pc)] += weight;
+                    }
+                }
+                else
+                {
+                    if (stableRunHops >= 75 && stabAnchorMidi > 10.0f)
+                    {
+                        const int prevPc = ((static_cast<int>(std::round(stabAnchorMidi)) % 12) + 12) % 12;
+                        phraseEndChroma[static_cast<size_t>(prevPc)] += 1.5f;
+                    }
+                    stabAnchorMidi = stableMidi;
+                    stableRunHops = 1;
+                }
+            }
+        }
+        else
+        {
+            ++unvoicedRunHops;
+            if (unvoicedRunHops == 6 && stableRunHops >= 80 && stabAnchorMidi > 10.0f)
+            {
+                const int lastPc = ((static_cast<int>(std::round(stabAnchorMidi)) % 12) + 12) % 12;
+                phraseEndChroma[static_cast<size_t>(lastPc)] += 2.5f;
+            }
+            if (unvoicedRunHops > 8)
+            {
+                stableRunHops = 0;
+                stabAnchorMidi = 0.0f;
+            }
         }
     }
 
@@ -436,9 +495,13 @@ private:
     int medianIdx = 0;
     float lastStableVoicedMidi = 0.0f;
     int octaveHoldCounter = 0;
+    float stabAnchorMidi = 0.0f;
+    int stableRunHops = 0;
+    int unvoicedRunHops = 0;
 
     PitchEstimate lastEstimate;
     std::array<float, 12> chromaHistogram {};
+    std::array<float, 12> phraseEndChroma {};
 };
 
 } // namespace voxcraft::dsp

@@ -20,6 +20,33 @@ enum class ScanState
     Complete = 2
 };
 
+enum class AutoKeyState
+{
+    Idle = 0,
+    Scanning = 1,
+    Complete = 2
+};
+
+struct AutoKeyCandidate
+{
+    int   key        = 0;
+    int   scale      = 2; // 1=Major, 2=Minor
+    float confidence = 0.0f;
+};
+
+struct AutoKeyResult
+{
+    AutoKeyState state      = AutoKeyState::Idle;
+    float progress01        = 0.0f;
+    float elapsedSec        = 0.0f;
+    float targetSec         = 5.0f;
+    bool  hasResult         = false;
+    int   bestKey           = 0;
+    int   bestScale         = 2;
+    float confidence        = 0.0f;
+    std::array<AutoKeyCandidate, 3> top3 {};
+};
+
 struct VocalProfile
 {
     bool      hasSignal              = false;
@@ -39,22 +66,19 @@ struct VocalProfile
     float noiseFloorDb      = -72.0f;
     float snrDb             = 30.0f;
 
-    // 10-band Voice DNA profile relative to upper-mid reference (1400-2500 Hz) in dB
     float subRumbleDb       = -12.0f; // 20-80 Hz
-    float lowBoomDb         = 0.0f;   // 80-220 Hz (chest weight)
+    float lowBoomDb         = 0.0f;   // 80-220 Hz
     float mudDb             = 0.0f;   // 220-500 Hz
     float lowMidDb          = 0.0f;   // 500-800 Hz
     float nasalDb           = -2.0f;  // 800-1400 Hz
-    float upperMidDb        = 0.0f;   // 1400-2500 Hz (ref = 0 dB)
+    float upperMidDb        = 0.0f;   // 1400-2500 Hz
     float presenceDb        = 0.0f;   // 2500-4500 Hz
     float harshDb           = -4.0f;  // 3000-5500 Hz
     float sibilanceDb       = -6.0f;  // 5000-10500 Hz
     float airDb             = -10.0f; // 10500-18000 Hz
 
-    // Normalized [0..1] bars for the 10-band Voice DNA UI fingerprint
     std::array<float, 10> dnaBands01 {};
 
-    // Surgical resonant peak trackers (Hz)
     float mudPeakHz          = 340.0f;
     float nasalPeakHz        = 1050.0f;
     float harshPeakHz        = 3800.0f;
@@ -62,13 +86,12 @@ struct VocalProfile
     float spectralCentroidHz = 1850.0f;
     float breathinessPct     = 18.0f;
 
-    // Deep pitch DNA metrics
     float medianF0Hz           = 0.0f;
     float minF0Hz              = 0.0f;
     float maxF0Hz              = 0.0f;
     float pitchStabilityPct    = 0.0f;
     float vibratoDepthCents    = 0.0f;
-    int   recommendedVoiceType = 0; // 0=Auto, 1=Soprano, 2=Alto/Tenor, 3=Low Male
+    int   recommendedVoiceType = 0;
 
     int   detectedKey          = 0; // 0..11 (C..B)
     int   detectedScale        = 2; // 1=Major, 2=Minor
@@ -136,7 +159,6 @@ struct VocalProfile
     }
 };
 
-// Standard ITU-R BS.1770 K-Weighting mono cascade (high-shelf +4 dB @ 1681 Hz + 38 Hz HPF)
 struct KWeightFilter
 {
     void prepare(double sr) noexcept
@@ -144,7 +166,6 @@ struct KWeightFilter
         const double fs = std::max(8000.0, sr);
         constexpr double kPi = 3.14159265358979323846;
 
-        // Stage 1: +3.999 dB high-shelf (~1681.97 Hz, Q = 0.707175)
         {
             const double f0 = 1681.974450955533;
             const double G = 3.999843853973347;
@@ -159,7 +180,6 @@ struct KWeightFilter
             s1a2 = static_cast<float>((1.0 - K / 0.7071752369554196 + K * K) / a0);
         }
 
-        // Stage 2: High-pass 38.135 Hz (Q = 0.500327)
         {
             const double f0 = 38.13547087602444;
             const double Q  = 0.5003270373238773;
@@ -200,11 +220,11 @@ class VocalAnalyzer
 {
 public:
     static constexpr int kFftOrder  = 11;
-    static constexpr int kFftSize   = 1 << kFftOrder; // 2048 (~23.4 Hz bin res @ 48 kHz)
-    static constexpr int kFftHop    = kFftSize / 2;   // 1024 (50% Hann overlap)
+    static constexpr int kFftSize   = 1 << kFftOrder;
+    static constexpr int kFftHop    = kFftSize / 2;
     static constexpr int kWaveCap   = 256;
-    static constexpr int kF0MinMidi = 33;  // A1 (~55 Hz)
-    static constexpr int kF0Bins    = 72;  // MIDI 33..104 (~3520 Hz)
+    static constexpr int kF0MinMidi = 33;
+    static constexpr int kF0Bins    = 72;
 
     VocalAnalyzer() : fft(kFftOrder) {}
 
@@ -229,11 +249,12 @@ public:
         aScanTargetSec.store(8.0f, std::memory_order_relaxed);
         aManualScan.store(false, std::memory_order_relaxed);
         aVoiceActive.store(false, std::memory_order_relaxed);
+        cancelAutoKeyScan();
         waveBuffer.fill(0.0f);
         waveWritePos.store(0, std::memory_order_relaxed);
     }
 
-    // durationSec <= 0.1f means Manual full-take analysis until user presses finishScanNow()
+    // ---------------- VOICE DNA SCAN ----------------
     void startGuidedScan(float durationSec = 8.0f)
     {
         aScanLocked.store(false, std::memory_order_relaxed);
@@ -261,6 +282,45 @@ public:
     {
         aScanLocked.store(false, std::memory_order_relaxed);
         aScanState.store(static_cast<int>(ScanState::Idle), std::memory_order_relaxed);
+    }
+
+    // ---------------- DEDICATED 5s AUTO-KEY SCAN ----------------
+    void startAutoKeyScan(float durationSec = 5.0f)
+    {
+        aKeyScanState.store(static_cast<int>(AutoKeyState::Idle), std::memory_order_relaxed);
+        aKeyScanTargetSec.store(std::clamp(durationSec, 1.5f, 15.0f), std::memory_order_relaxed);
+        aKeyScanElapsedSec.store(0.0f, std::memory_order_relaxed);
+        aKeyHasResult.store(false, std::memory_order_relaxed);
+        aAkResetReq.store(true, std::memory_order_release);
+        aKeyScanState.store(static_cast<int>(AutoKeyState::Scanning), std::memory_order_release);
+    }
+
+    void cancelAutoKeyScan()
+    {
+        aKeyScanState.store(static_cast<int>(AutoKeyState::Idle), std::memory_order_relaxed);
+        aKeyScanElapsedSec.store(0.0f, std::memory_order_relaxed);
+    }
+
+    AutoKeyResult getAutoKeyResult() const
+    {
+        AutoKeyResult r;
+        r.state      = static_cast<AutoKeyState>(aKeyScanState.load(std::memory_order_relaxed));
+        r.elapsedSec = aKeyScanElapsedSec.load(std::memory_order_relaxed);
+        r.targetSec  = std::max(0.5f, aKeyScanTargetSec.load(std::memory_order_relaxed));
+        r.progress01 = (r.state == AutoKeyState::Complete)
+            ? 1.0f
+            : ((r.state == AutoKeyState::Scanning) ? std::clamp(r.elapsedSec / r.targetSec, 0.0f, 1.0f) : 0.0f);
+        r.hasResult  = aKeyHasResult.load(std::memory_order_relaxed);
+        r.bestKey    = aKeyTopKey[0].load(std::memory_order_relaxed);
+        r.bestScale  = aKeyTopScale[0].load(std::memory_order_relaxed);
+        r.confidence = aKeyTopConf[0].load(std::memory_order_relaxed);
+        for (size_t i = 0; i < 3; ++i)
+        {
+            r.top3[i].key        = aKeyTopKey[i].load(std::memory_order_relaxed);
+            r.top3[i].scale      = aKeyTopScale[i].load(std::memory_order_relaxed);
+            r.top3[i].confidence = aKeyTopConf[i].load(std::memory_order_relaxed);
+        }
+        return r;
     }
 
     ScanState getScanState() const noexcept
@@ -293,7 +353,6 @@ public:
             dest[i] = waveBuffer[(start + static_cast<uint32_t>(i)) & (kWaveCap - 1)];
     }
 
-    // Audio-thread lock-free entry point
     void pushAudio(const float* mono, int numSamples, dsp::PitchDetector& pitchDet)
     {
         if (numSamples <= 0 || window.empty())
@@ -305,8 +364,12 @@ public:
             kWeight.reset();
             pitchDet.resetChromaHistogram();
         }
+        if (aAkResetReq.exchange(false, std::memory_order_acquire))
+        {
+            akActiveBlocks = 0;
+            pitchDet.resetChromaHistogram();
+        }
 
-        // Real-time waveform display ring buffer
         uint32_t wIdx = waveWritePos.load(std::memory_order_relaxed);
         for (int i = 0; i < numSamples; i += 2)
         {
@@ -317,6 +380,7 @@ public:
 
         const int stateInt = aScanState.load(std::memory_order_relaxed);
         const bool locked  = aScanLocked.load(std::memory_order_relaxed);
+        const bool akScanning = (aKeyScanState.load(std::memory_order_relaxed) == static_cast<int>(AutoKeyState::Scanning));
         const int rmsWinLen = std::max(256, static_cast<int>(sampleRate * 0.05)); // 50 ms RMS frames
 
         for (int i = 0; i < numSamples; ++i)
@@ -341,49 +405,60 @@ public:
                 kBlockSumSq = 0.0;
                 rmsBlockSamples = 0;
 
-                const bool activeNow = (blockRms > 0.004f); // > -48 dBFS active singing/speech
+                const bool activeNow = (blockRms > 0.004f);
                 aVoiceActive.store(activeNow, std::memory_order_relaxed);
 
-                if (locked)
-                    continue;
-
-                if (blockRms > 0.00005f && blockRms < 0.04f && blockRms < noiseFloorMin)
-                    noiseFloorMin = 0.65f * noiseFloorMin + 0.35f * blockRms;
-
-                if (activeNow)
+                if (akScanning && activeNow)
                 {
-                    ++voicedBlockCount;
-                    sumVoicedRmsSq += static_cast<double>(blockRms) * static_cast<double>(blockRms);
-                    sumVoicedKSq   += static_cast<double>(blockKRms) * static_cast<double>(blockKRms);
-                    rmsDbSum += static_cast<double>(blockDb);
-                    rmsDbSqSum += static_cast<double>(blockDb) * static_cast<double>(blockDb);
-                    ++rmsWindowCount;
+                    ++akActiveBlocks;
+                    const float akSec = static_cast<float>(akActiveBlocks) * 0.05f;
+                    aKeyScanElapsedSec.store(akSec, std::memory_order_relaxed);
+                    updateKeyEstimation(pitchDet);
 
-                    const float sec = static_cast<float>(voicedBlockCount) * 0.05f;
-                    aHasSignal.store(true, std::memory_order_relaxed);
-                    aAnalyzedSec.store(sec, std::memory_order_relaxed);
+                    if (akSec >= aKeyScanTargetSec.load(std::memory_order_relaxed) && aKeyHasResult.load(std::memory_order_relaxed))
+                        aKeyScanState.store(static_cast<int>(AutoKeyState::Complete), std::memory_order_release);
+                }
 
-                    const float avgRms = static_cast<float>(std::sqrt(sumVoicedRmsSq / static_cast<double>(voicedBlockCount)));
-                    const float avgDb  = 20.0f * std::log10(std::max(1e-5f, avgRms));
-                    const float meanK  = static_cast<float>(sumVoicedKSq / static_cast<double>(voicedBlockCount));
-                    const float lufs   = -0.691f + 10.0f * std::log10(std::max(1e-10f, meanK));
-                    aAvgRmsDb.store(avgDb, std::memory_order_relaxed);
-                    aIntLufs.store(lufs, std::memory_order_relaxed);
-                    aRecInputTrimDb.store(std::clamp(-18.0f - avgDb, -12.0f, 16.0f), std::memory_order_relaxed);
+                if (! locked)
+                {
+                    if (blockRms > 0.00005f && blockRms < 0.04f && blockRms < noiseFloorMin)
+                        noiseFloorMin = 0.65f * noiseFloorMin + 0.35f * blockRms;
 
-                    const float target = aScanTargetSec.load(std::memory_order_relaxed);
-                    if (stateInt == static_cast<int>(ScanState::Scanning)
-                        && ! aManualScan.load(std::memory_order_relaxed)
-                        && target > 0.1f
-                        && sec >= target)
+                    if (activeNow)
                     {
-                        aScanLocked.store(true, std::memory_order_relaxed);
-                        aScanState.store(static_cast<int>(ScanState::Complete), std::memory_order_release);
+                        ++voicedBlockCount;
+                        sumVoicedRmsSq += static_cast<double>(blockRms) * static_cast<double>(blockRms);
+                        sumVoicedKSq   += static_cast<double>(blockKRms) * static_cast<double>(blockKRms);
+                        rmsDbSum += static_cast<double>(blockDb);
+                        rmsDbSqSum += static_cast<double>(blockDb) * static_cast<double>(blockDb);
+                        ++rmsWindowCount;
+
+                        const float sec = static_cast<float>(voicedBlockCount) * 0.05f;
+                        aHasSignal.store(true, std::memory_order_relaxed);
+                        aAnalyzedSec.store(sec, std::memory_order_relaxed);
+
+                        const float avgRms = static_cast<float>(std::sqrt(sumVoicedRmsSq / static_cast<double>(voicedBlockCount)));
+                        const float avgDb  = 20.0f * std::log10(std::max(1e-5f, avgRms));
+                        const float meanK  = static_cast<float>(sumVoicedKSq / static_cast<double>(voicedBlockCount));
+                        const float lufs   = -0.691f + 10.0f * std::log10(std::max(1e-10f, meanK));
+                        aAvgRmsDb.store(avgDb, std::memory_order_relaxed);
+                        aIntLufs.store(lufs, std::memory_order_relaxed);
+                        aRecInputTrimDb.store(std::clamp(-18.0f - avgDb, -12.0f, 16.0f), std::memory_order_relaxed);
+
+                        const float target = aScanTargetSec.load(std::memory_order_relaxed);
+                        if (stateInt == static_cast<int>(ScanState::Scanning)
+                            && ! aManualScan.load(std::memory_order_relaxed)
+                            && target > 0.1f
+                            && sec >= target)
+                        {
+                            aScanLocked.store(true, std::memory_order_relaxed);
+                            aScanState.store(static_cast<int>(ScanState::Complete), std::memory_order_release);
+                        }
                     }
                 }
             }
 
-            if (locked)
+            if (locked && ! akScanning)
                 continue;
 
             fftRing[static_cast<size_t>(fftRingWrite)] = s;
@@ -393,7 +468,10 @@ public:
             if (fftSamplesSinceHop >= kFftHop)
             {
                 fftSamplesSinceHop = 0;
-                processFftFrame(pitchDet);
+                if (! locked)
+                    processFftFrame(pitchDet);
+                else if (akScanning)
+                    updateKeyEstimation(pitchDet);
             }
         }
     }
@@ -496,39 +574,30 @@ public:
 
             if (p.sibilanceDb > -4.5f)
                 p.tags.push_back("Sibilant @ " + juce::String(p.sibilancePeakHz / 1000.0f, 1) + "kHz");
-
             if (p.lowBoomDb > 4.5f || p.subRumbleDb > -3.0f)
                 p.tags.push_back("Boomy low-end");
             else if (p.lowBoomDb < -4.5f)
                 p.tags.push_back("Thin low-end");
-
             if (p.mudDb > 2.8f)
                 p.tags.push_back("Mud @ " + juce::String(static_cast<int>(p.mudPeakHz)) + "Hz");
-
             if (p.nasalDb > 2.2f)
                 p.tags.push_back("Nasal @ " + juce::String(static_cast<int>(p.nasalPeakHz)) + "Hz");
-
             if (p.harshDb > 1.8f)
                 p.tags.push_back("Harsh @ " + juce::String(p.harshPeakHz / 1000.0f, 1) + "kHz");
-
             if (p.presenceDb > 1.5f || p.airDb > -3.0f)
                 p.tags.push_back("Bright voice");
             else if (p.presenceDb < -6.0f && p.airDb < -11.0f)
                 p.tags.push_back("Dark / muffled");
-
             if (p.dynamicSpreadDb > 6.5f || p.crestFactorDb > 14.0f)
                 p.tags.push_back("Big dynamics");
-
             if (p.noiseFloorDb > -52.0f && p.noiseFloorDb < -15.0f)
                 p.tags.push_back("Room noise");
-
-            if (p.keyConfidence > 0.32f)
+            if (p.keyConfidence > 0.30f)
             {
                 const auto& keys = voxcraft::params::keyChoices();
                 const char* k = keys[static_cast<size_t>(std::clamp(p.detectedKey, 0, 11))];
                 p.tags.push_back(juce::String("Tom ~ ") + k + (p.detectedScale == 1 ? " Maj" : " Min"));
             }
-
             if (p.tags.empty())
                 p.tags.push_back("Balanced vocal");
         }
@@ -544,6 +613,99 @@ private:
         const int pc = ((rounded % 12) + 12) % 12;
         const int oct = (rounded / 12) - 1;
         return juce::String(names[static_cast<size_t>(pc)]) + juce::String(oct);
+    }
+
+    // Pop-Vocal Hybrid Key Estimation (Temperley Vocal Profiles + Diatonic Purity + Phrase-End Cadences)
+    void updateKeyEstimation(const dsp::PitchDetector& pitchDet) noexcept
+    {
+        const auto chroma    = pitchDet.getChromaHistogram();
+        const auto cadence   = pitchDet.getPhraseEndChromaHistogram();
+        double chromaSum     = 0.0;
+        double cadenceSum    = 0.0;
+        for (size_t i = 0; i < 12; ++i)
+        {
+            chromaSum  += static_cast<double>(chroma[i]);
+            cadenceSum += static_cast<double>(cadence[i]);
+        }
+        if (chromaSum <= 3.0)
+            return;
+
+        static constexpr std::array<double, 12> kTempMajor { 5.0, 2.0, 3.5, 2.0, 4.5, 4.0, 2.0, 4.5, 2.0, 3.5, 1.5, 4.0 };
+        static constexpr std::array<double, 12> kTempMinor { 5.0, 2.0, 3.5, 4.5, 2.0, 4.0, 2.0, 4.5, 3.5, 2.0, 3.0, 2.5 };
+        static constexpr std::array<uint16_t, 2> kScaleMask { 0b101010110101u, 0b010110101101u }; // Major, Natural Minor
+
+        std::array<AutoKeyCandidate, 24> allCands {};
+        int cIdx = 0;
+
+        for (int k = 0; k < 12; ++k)
+        {
+            for (int mode = 1; mode <= 2; ++mode)
+            {
+                const auto& tmpl = (mode == 1) ? kTempMajor : kTempMinor;
+                const double meanC = chromaSum / 12.0;
+                double meanT = 0.0;
+                for (double t : tmpl) meanT += t / 12.0;
+
+                double num = 0.0, denC = 0.0, denT = 0.0;
+                for (int i = 0; i < 12; ++i)
+                {
+                    const double dc = static_cast<double>(chroma[static_cast<size_t>((k + i) % 12)]) - meanC;
+                    const double dt = tmpl[static_cast<size_t>(i)] - meanT;
+                    num += dc * dt;
+                    denC += dc * dc;
+                    denT += dt * dt;
+                }
+                const double corr = (denC > 1e-9 && denT > 1e-9) ? (num / std::sqrt(denC * denT)) : 0.0;
+
+                // Diatonic In-Scale Purity (strongly rejects chromatic accidental mismatches)
+                const uint16_t mask = kScaleMask[static_cast<size_t>(mode - 1)];
+                double inScaleE = 0.0, outScaleE = 0.0;
+                for (int i = 0; i < 12; ++i)
+                {
+                    const double val = static_cast<double>(chroma[static_cast<size_t>((k + i) % 12)]);
+                    if ((mask & static_cast<uint16_t>(1u << i)) != 0u)
+                        inScaleE += val;
+                    else
+                        outScaleE += val;
+                }
+                const double purity = (inScaleE - 1.35 * outScaleE) / chromaSum;
+
+                // Cadential / Sustained-Tonic Bonus (separates Major vs Relative Minor!)
+                double tonicDomBonus = 0.0;
+                if (cadenceSum > 0.5)
+                {
+                    const double cadTonic = static_cast<double>(cadence[static_cast<size_t>(k % 12)]);
+                    const double cadDom   = static_cast<double>(cadence[static_cast<size_t>((k + 7) % 12)]);
+                    tonicDomBonus = (cadTonic + 0.45 * cadDom) / cadenceSum;
+                }
+                else
+                {
+                    // Fallback weak tonic/fifth cue when phrase breaks haven't happened yet (e.g. continuous sine test)
+                    const double c0 = static_cast<double>(chroma[static_cast<size_t>(k % 12)]);
+                    const double c7 = static_cast<double>(chroma[static_cast<size_t>((k + 7) % 12)]);
+                    tonicDomBonus = (c0 + 0.4 * c7) / chromaSum * 0.45;
+                }
+
+                const float score = static_cast<float>(std::clamp(0.45 * corr + 0.35 * purity + 0.25 * tonicDomBonus, 0.0, 1.0));
+                allCands[static_cast<size_t>(cIdx++)] = { k, mode, score };
+            }
+        }
+
+        std::sort(allCands.begin(), allCands.end(), [](const AutoKeyCandidate& a, const AutoKeyCandidate& b) {
+            return a.confidence > b.confidence;
+        });
+
+        aKey.store(allCands[0].key, std::memory_order_relaxed);
+        aScale.store(allCands[0].scale, std::memory_order_relaxed);
+        aKeyConf.store(allCands[0].confidence, std::memory_order_relaxed);
+
+        for (size_t i = 0; i < 3; ++i)
+        {
+            aKeyTopKey[i].store(allCands[i].key, std::memory_order_relaxed);
+            aKeyTopScale[i].store(allCands[i].scale, std::memory_order_relaxed);
+            aKeyTopConf[i].store(allCands[i].confidence, std::memory_order_relaxed);
+        }
+        aKeyHasResult.store(allCands[0].confidence > 0.16f, std::memory_order_relaxed);
     }
 
     void clearLocalAccumulators() noexcept
@@ -735,7 +897,7 @@ private:
             ? 20.0f * std::log10(std::max(1e-5f, noiseFloorMin))
             : -72.0f;
 
-        const double midRef = std::max(1e-9, bandAccum[5]); // 1400-2500 Hz upper-mid anchor
+        const double midRef = std::max(1e-9, bandAccum[5]);
         for (size_t i = 0; i < 10; ++i)
         {
             const double ratio = std::max(1e-9, bandAccum[i]) / midRef;
@@ -756,7 +918,6 @@ private:
         if (centroidWeight > 0.0)   aCentroidHz.store(static_cast<float>(centroidAccum / centroidWeight), std::memory_order_relaxed);
         if (breathFrames > 0)       aBreathPct.store(static_cast<float>(std::clamp((breathRatioAccum / breathFrames) * 52.0, 4.0, 95.0)), std::memory_order_relaxed);
 
-        // Compute true Median F0 & 10%-90% vocal range from 72-bin F0 histogram
         if (f0TotalWeight > 1.0)
         {
             auto percentileMidi = [&](double frac) -> float
@@ -790,50 +951,7 @@ private:
                 aPitchStabPct.store(static_cast<float>(std::clamp(100.0 * static_cast<double>(stabInBandCount) / static_cast<double>(stabTotalCount), 20.0, 99.0)), std::memory_order_relaxed);
         }
 
-        // Krumhansl-Schmuckler key estimation
-        const auto chroma = pitchDet.getChromaHistogram();
-        double chromaSum = 0.0;
-        for (float v : chroma) chromaSum += static_cast<double>(v);
-        if (chromaSum > 4.0)
-        {
-            static constexpr std::array<double, 12> kMajor { 6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88 };
-            static constexpr std::array<double, 12> kMinor { 6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17 };
-
-            double bestCorr = -1.0;
-            int bestKey = 0;
-            int bestScale = 2;
-
-            for (int k = 0; k < 12; ++k)
-            {
-                for (int mode = 1; mode <= 2; ++mode)
-                {
-                    const auto& tmpl = (mode == 1) ? kMajor : kMinor;
-                    const double meanC = chromaSum / 12.0;
-                    double meanT = 0.0;
-                    for (double t : tmpl) meanT += t / 12.0;
-
-                    double num = 0.0, denC = 0.0, denT = 0.0;
-                    for (int i = 0; i < 12; ++i)
-                    {
-                        const double dc = static_cast<double>(chroma[static_cast<size_t>((k + i) % 12)]) - meanC;
-                        const double dt = tmpl[static_cast<size_t>(i)] - meanT;
-                        num += dc * dt;
-                        denC += dc * dc;
-                        denT += dt * dt;
-                    }
-                    const double corr = (denC > 1e-9 && denT > 1e-9) ? (num / std::sqrt(denC * denT)) : 0.0;
-                    if (corr > bestCorr)
-                    {
-                        bestCorr = corr;
-                        bestKey = k;
-                        bestScale = mode;
-                    }
-                }
-            }
-            aKey.store(bestKey, std::memory_order_relaxed);
-            aScale.store(bestScale, std::memory_order_relaxed);
-            aKeyConf.store(static_cast<float>(std::clamp(bestCorr, 0.0, 1.0)), std::memory_order_relaxed);
-        }
+        updateKeyEstimation(pitchDet);
     }
 
     double sampleRate = 48000.0;
@@ -875,17 +993,27 @@ private:
     int vibCount = 0;
     int stabInBandCount = 0;
     int stabTotalCount = 0;
+    int akActiveBlocks = 0;
 
     std::array<float, kWaveCap> waveBuffer {};
     std::atomic<uint32_t> waveWritePos { 0 };
 
     std::atomic<bool>  resetRequested  { false };
+    std::atomic<bool>  aAkResetReq     { false };
     std::atomic<int>   aScanState      { 0 };
     std::atomic<bool>  aScanLocked     { false };
     std::atomic<float> aScanTargetSec  { 8.0f };
     std::atomic<bool>  aManualScan     { false };
     std::atomic<bool>  aVoiceActive    { false };
     std::atomic<float> aRecInputTrimDb { 0.0f };
+
+    std::atomic<int>   aKeyScanState      { 0 };
+    std::atomic<float> aKeyScanTargetSec  { 5.0f };
+    std::atomic<float> aKeyScanElapsedSec { 0.0f };
+    std::atomic<bool>  aKeyHasResult      { false };
+    std::array<std::atomic<int>, 3>   aKeyTopKey {};
+    std::array<std::atomic<int>, 3>   aKeyTopScale { { { 2 }, { 1 }, { 2 } } };
+    std::array<std::atomic<float>, 3> aKeyTopConf {};
 
     std::atomic<bool>  aHasSignal      { false };
     std::atomic<float> aAnalyzedSec    { 0.0f };

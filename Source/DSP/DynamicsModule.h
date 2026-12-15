@@ -14,7 +14,7 @@ namespace voxcraft::dsp
 struct DynamicsParams
 {
     bool  active            = true;
-    bool  studioHighQuality = true;  // 4x Oversampling on Tape & Exciter in Studio HQ mode, 2x in Live mode
+    bool  studioHighQuality = true;  // 4x Oversampling on Tape/Exciter/Sat in Studio HQ mode, 2x in Live mode
     int   compCharacter     = 0;     // 0..5: Punch, Silk, Smooth, Warm, Dense, FET
     float compAmount        = 38.0f; // 0..100 %
     float glueAmount        = 22.0f; // 0..100 %
@@ -63,6 +63,11 @@ public:
         glueSlowEnv = -60.0f;
         compGrSmoothDb = 0.0f;
         glueGrSmoothDb = 0.0f;
+        scCompHpZ = 0.0f;
+        scGlueHpZ = 0.0f;
+        postSibEnv = 0.0f;
+        postSibGainSmooth = 1.0f;
+        postSibBpZ1 = postSibBpZ2 = 0.0;
 
         for (int ch = 0; ch < 2; ++ch)
         {
@@ -71,9 +76,11 @@ public:
             exciterHp1[ch] = exciterHp2[ch] = 0.0f;
             exciterLp[ch] = 0.0f;
             excDcX[ch] = excDcY[ch] = 0.0f;
+            postSibIc1[ch] = postSibIc2[ch] = 0.0;
         }
         compGrDbAtomic.store(0.0f, std::memory_order_relaxed);
         glueGrDbAtomic.store(0.0f, std::memory_order_relaxed);
+        avgTotalGrDbAtomic.store(0.0f, std::memory_order_relaxed);
     }
 
     void process(juce::AudioBuffer<float>& buffer, int numSamples, const DynamicsParams& p)
@@ -85,21 +92,22 @@ public:
         {
             compGrDbAtomic.store(0.0f, std::memory_order_relaxed);
             glueGrDbAtomic.store(0.0f, std::memory_order_relaxed);
+            avgTotalGrDbAtomic.store(0.0f, std::memory_order_relaxed);
             return;
         }
 
         const int numCh = std::min(2, buffer.getNumChannels());
         const float sr = static_cast<float>(sampleRate);
 
-        // 1. Primary Compressor character table (distinct sonic profiles)
+        // 1. Primary Compressor character table
         struct CompProfile { float atkMs; float relMs; float ratio; float kneeDb; float baseThresh; float sat; };
         static constexpr std::array<CompProfile, 6> profiles {{
-            { 12.0f,  78.0f, 4.4f,  3.5f, -14.5f, 0.02f }, // 0 Punch: modern pop/rap transient snap
-            { 22.0f, 135.0f, 2.8f,  9.5f, -15.5f, 0.04f }, // 1 Silk: airy R&B vocal polish
-            { 32.0f, 195.0f, 2.3f, 12.0f, -16.5f, 0.00f }, // 2 Smooth: transparent acoustic/ballad
-            { 17.0f, 150.0f, 3.6f,  6.5f, -15.0f, 0.14f }, // 3 Warm: thick opto/transformer sheen
-            {  4.5f,  65.0f, 5.8f,  3.0f, -13.0f, 0.07f }, // 4 Dense: glued modern hip-hop/trap lock
-            {  0.6f,  46.0f, 7.2f,  2.0f, -13.5f, 0.18f }  // 5 FET: 1176-style aggressive forward bite
+            { 12.0f,  78.0f, 4.4f,  3.5f, -14.5f, 0.02f }, // 0 Punch
+            { 22.0f, 135.0f, 2.8f,  9.5f, -15.5f, 0.04f }, // 1 Silk
+            { 32.0f, 195.0f, 2.3f, 12.0f, -16.5f, 0.00f }, // 2 Smooth
+            { 17.0f, 150.0f, 3.6f,  6.5f, -15.0f, 0.14f }, // 3 Warm
+            {  4.5f,  65.0f, 5.8f,  3.0f, -13.0f, 0.07f }, // 4 Dense
+            {  0.6f,  46.0f, 7.2f,  2.0f, -13.5f, 0.18f }  // 5 FET
         }};
 
         const auto& prof = profiles[static_cast<size_t>(std::clamp(p.compCharacter, 0, 5))];
@@ -111,9 +119,11 @@ public:
         const float compAtkC = 1.0f - std::exp(-1.0f / ((prof.atkMs * 0.001f) * sr));
         const float compRelC = 1.0f - std::exp(-1.0f / ((prof.relMs * 0.001f) * sr));
 
-        // Proportional GR tracker time constants (makeup reacts only to REAL gain reduction!)
         const float grMkAtk = 1.0f - std::exp(-1.0f / (0.045f * sr));
         const float grMkRel = 1.0f - std::exp(-1.0f / (0.420f * sr));
+
+        // 110 Hz Sidechain HPF coefficient (prevents vocal plosives/rumble from causing compressor pumping!)
+        const float scHpAlpha = std::exp(-2.0f * 3.14159265f * 110.0f / sr);
 
         // 2. Opto Glue stage
         const float glueThreshDb = -13.5f - glueNorm * 18.0f;
@@ -133,10 +143,13 @@ public:
             float sL = ch0[i];
             float sR = ch1 ? ch1[i] : sL;
 
-            // Stage A: Main Compressor with dynamic GR-proportional makeup
+            // Stage A: Main Compressor with 110 Hz Sidechain HPF + proportional makeup (saturation moved to oversampled block!)
             if (compNorm > 0.005f)
             {
-                const float peak = std::max(std::abs(sL), std::abs(sR));
+                const float mono = 0.5f * (sL + sR);
+                scCompHpZ = (1.0f - scHpAlpha) * mono + scHpAlpha * scCompHpZ;
+                const float scHp = mono - scCompHpZ;
+                const float peak = std::max(std::abs(scHp), 0.35f * std::max(std::abs(sL), std::abs(sR)));
                 const float inDb = 20.0f * std::log10(std::max(1e-5f, peak));
                 const float c = (inDb > compEnvDb) ? compAtkC : compRelC;
                 compEnvDb += c * (inDb - compEnvDb);
@@ -152,24 +165,18 @@ public:
                 const float gainLin = std::pow(10.0f, (-grDb + dynMakeupDb) / 20.0f);
                 sL *= gainLin;
                 sR *= gainLin;
-
-                if (prof.sat > 0.01f)
-                {
-                    const float drive = 1.0f + prof.sat * compNorm * 1.45f;
-                    const float norm  = 1.0f / std::max(0.4f, std::tanh(drive));
-                    sL = std::tanh(sL * drive) * norm;
-                    if (ch1) sR = std::tanh(sR * drive) * norm;
-                }
             }
             else
             {
                 compGrSmoothDb *= 0.999f;
             }
 
-            // Stage B: Glue Opto Leveler with dynamic GR-proportional makeup
+            // Stage B: Glue Opto Leveler with 110 Hz Sidechain HPF
             if (glueNorm > 0.005f)
             {
-                const float rmsApprox = 0.5f * (std::abs(sL) + std::abs(sR));
+                const float mono = 0.5f * (sL + sR);
+                scGlueHpZ = (1.0f - scHpAlpha) * mono + scHpAlpha * scGlueHpZ;
+                const float rmsApprox = std::abs(mono - scGlueHpZ);
                 const float inDb = 20.0f * std::log10(std::max(1e-5f, rmsApprox));
                 if (inDb > glueEnvDb)
                 {
@@ -206,6 +213,7 @@ public:
 
         compGrDbAtomic.store(maxCompGr, std::memory_order_relaxed);
         glueGrDbAtomic.store(maxGlueGr, std::memory_order_relaxed);
+        avgTotalGrDbAtomic.store(compGrSmoothDb + glueGrSmoothDb, std::memory_order_relaxed);
 
         const bool use4x = p.studioHighQuality && tapeOs4x && exciterOs4x;
         if (use4x != lastUse4x)
@@ -217,10 +225,11 @@ public:
             lastUse4x = use4x;
         }
 
-        // Stage C: 2x/4x Oversampled Analog Tape Saturation (safe sub-chunking if numSamples > maxPreparedBlock)
+        // Stage C: 2x/4x Oversampled Compressor Warm/FET Character + Analog Tape Saturation
         const float tapeNorm = std::clamp(p.tapeAmount / 100.0f, 0.0f, 1.0f);
+        const float compSatAmt = (compNorm > 0.005f && prof.sat > 0.01f) ? (prof.sat * compNorm) : 0.0f;
         auto* activeTapeOs = use4x ? tapeOs4x.get() : tapeOs2x.get();
-        if (tapeNorm > 0.005f && activeTapeOs != nullptr)
+        if ((tapeNorm > 0.005f || compSatAmt > 0.005f) && activeTapeOs != nullptr)
         {
             int pos = 0;
             while (pos < numSamples)
@@ -230,10 +239,12 @@ public:
                 juce::dsp::AudioBlock<float> block(ptrs, static_cast<size_t>(numCh), static_cast<size_t>(subN));
                 auto osBlock = activeTapeOs->processSamplesUp(block);
 
-                const float drive = 1.0f + tapeNorm * 2.5f;
+                const float compDrive = 1.0f + compSatAmt * 1.45f;
+                const float compNormF = 1.0f / std::max(0.4f, std::tanh(compDrive));
+                const float tapeDrive = 1.0f + tapeNorm * 2.5f;
                 const float bias = 0.07f * tapeNorm;
                 const float biasOffset = std::tanh(bias);
-                const float normComp = 1.0f / std::max(0.4f, std::tanh(drive));
+                const float tapeComp = 1.0f / std::max(0.4f, std::tanh(tapeDrive));
 
                 const size_t osSamples = osBlock.getNumSamples();
                 for (size_t ch = 0; ch < osBlock.getNumChannels(); ++ch)
@@ -241,29 +252,38 @@ public:
                     float* ptr = osBlock.getChannelPointer(ch);
                     for (size_t k = 0; k < osSamples; ++k)
                     {
-                        const float x = ptr[k] * drive + bias;
-                        const float y = (std::tanh(x) - biasOffset) * normComp;
-                        ptr[k] = ptr[k] * (1.0f - tapeNorm) + y * tapeNorm;
+                        float x = ptr[k];
+                        if (compSatAmt > 0.005f)
+                            x = std::tanh(x * compDrive) * compNormF;
+                        if (tapeNorm > 0.005f)
+                        {
+                            const float y = (std::tanh(x * tapeDrive + bias) - biasOffset) * tapeComp;
+                            x = x * (1.0f - tapeNorm) + y * tapeNorm;
+                        }
+                        ptr[k] = x;
                     }
                 }
                 activeTapeOs->processSamplesDown(block);
                 pos += subN;
             }
 
-            const float lpAlpha = 1.0f - std::exp(-2.0f * 3.1415926535f * 13800.0f / sr);
-            const float tapeBlendLp = 0.32f * tapeNorm;
-            for (int ch = 0; ch < numCh; ++ch)
+            if (tapeNorm > 0.005f)
             {
-                float* ptr = buffer.getWritePointer(ch);
-                for (int i = 0; i < numSamples; ++i)
+                const float lpAlpha = 1.0f - std::exp(-2.0f * 3.1415926535f * 13800.0f / sr);
+                const float tapeBlendLp = 0.32f * tapeNorm;
+                for (int ch = 0; ch < numCh; ++ch)
                 {
-                    const float x = ptr[i];
-                    const float dc = x - dcX1[static_cast<size_t>(ch)] + 0.995f * dcY1[static_cast<size_t>(ch)];
-                    dcX1[static_cast<size_t>(ch)] = x;
-                    dcY1[static_cast<size_t>(ch)] = dc;
+                    float* ptr = buffer.getWritePointer(ch);
+                    for (int i = 0; i < numSamples; ++i)
+                    {
+                        const float x = ptr[i];
+                        const float dc = x - dcX1[static_cast<size_t>(ch)] + 0.995f * dcY1[static_cast<size_t>(ch)];
+                        dcX1[static_cast<size_t>(ch)] = x;
+                        dcY1[static_cast<size_t>(ch)] = dc;
 
-                    tapeLpZ[static_cast<size_t>(ch)] += lpAlpha * (dc - tapeLpZ[static_cast<size_t>(ch)]);
-                    ptr[i] = dc * (1.0f - tapeBlendLp) + tapeLpZ[static_cast<size_t>(ch)] * tapeBlendLp;
+                        tapeLpZ[static_cast<size_t>(ch)] += lpAlpha * (dc - tapeLpZ[static_cast<size_t>(ch)]);
+                        ptr[i] = dc * (1.0f - tapeBlendLp) + tapeLpZ[static_cast<size_t>(ch)] * tapeBlendLp;
+                    }
                 }
             }
         }
@@ -314,10 +334,55 @@ public:
                 pos += subN;
             }
         }
+
+        // Stage E: Gentle Post-Dynamics Sibilance Polish (prevents harsh 7.2k spikes after Exciter + Compression)
+        if (excNorm > 0.18f)
+        {
+            const float sAtk = 1.0f - std::exp(-1.0f / (0.0015f * sr));
+            const float sRel = 1.0f - std::exp(-1.0f / (0.038f * sr));
+            const double w0 = 2.0 * 3.14159265358979323846 * 7200.0 / sampleRate;
+            const double alpha = std::sin(w0) / (2.0 * 1.9);
+            const double a0 = 1.0 + alpha;
+            const double bb0 = alpha / a0, bb2 = -alpha / a0, ba1 = (-2.0 * std::cos(w0)) / a0, ba2 = (1.0 - alpha) / a0;
+            const double svfG = std::tan(3.14159265358979323846 * std::min(7200.0, sampleRate * 0.42) / sampleRate);
+
+            for (int i = 0; i < numSamples; ++i)
+            {
+                const float mono = 0.5f * (ch0[i] + (ch1 ? ch1[i] : ch0[i]));
+                const double det = bb0 * mono + postSibBpZ1;
+                postSibBpZ1 = -ba1 * det + postSibBpZ2;
+                postSibBpZ2 = bb2 * mono - ba2 * det;
+                const float sib = std::abs(static_cast<float>(det));
+                postSibEnv += ((sib > postSibEnv) ? sAtk : sRel) * (sib - postSibEnv);
+
+                const float over = std::max(0.0f, postSibEnv - 0.065f);
+                const float cutDb = -std::min(2.6f, over * 36.0f * excNorm);
+                postSibGainSmooth += 0.08f * (cutDb - postSibGainSmooth);
+                if (postSibGainSmooth < -0.05f)
+                {
+                    const double A = std::pow(10.0, static_cast<double>(postSibGainSmooth) / 40.0);
+                    const double k = 1.0 / (1.8 * A);
+                    const double sa1 = 1.0 / (1.0 + svfG * (svfG + k));
+                    const double sa2 = svfG * sa1, sa3 = svfG * sa2;
+                    for (int ch = 0; ch < numCh; ++ch)
+                    {
+                        float* ptr = (ch == 0) ? ch0 : ch1;
+                        const double x = static_cast<double>(ptr[i]);
+                        const double v3 = x - postSibIc2[static_cast<size_t>(ch)];
+                        const double v1 = sa1 * postSibIc1[static_cast<size_t>(ch)] + sa2 * v3;
+                        const double v2 = postSibIc2[static_cast<size_t>(ch)] + sa2 * postSibIc1[static_cast<size_t>(ch)] + sa3 * v3;
+                        postSibIc1[static_cast<size_t>(ch)] = 2.0 * v1 - postSibIc1[static_cast<size_t>(ch)];
+                        postSibIc2[static_cast<size_t>(ch)] = 2.0 * v2 - postSibIc2[static_cast<size_t>(ch)];
+                        ptr[i] = static_cast<float>(x + k * (A * A - 1.0) * v1);
+                    }
+                }
+            }
+        }
     }
 
     float getCompGrDb() const noexcept { return compGrDbAtomic.load(std::memory_order_relaxed); }
     float getGlueGrDb() const noexcept { return glueGrDbAtomic.load(std::memory_order_relaxed); }
+    float getAverageTotalGrDb() const noexcept { return avgTotalGrDbAtomic.load(std::memory_order_relaxed); }
 
 private:
     static inline float computeSoftKneeGr(float inDb, float threshDb, float ratio, float kneeDb) noexcept
@@ -348,12 +413,19 @@ private:
     float glueSlowEnv = -60.0f;
     float compGrSmoothDb = 0.0f;
     float glueGrSmoothDb = 0.0f;
+    float scCompHpZ = 0.0f;
+    float scGlueHpZ = 0.0f;
+    float postSibEnv = 0.0f;
+    float postSibGainSmooth = 0.0f;
+    double postSibBpZ1 = 0.0, postSibBpZ2 = 0.0;
+    std::array<double, 2> postSibIc1 {}, postSibIc2 {};
 
     std::array<float, 2> dcX1 {}, dcY1 {}, tapeLpZ {};
     std::array<float, 2> exciterHp1 {}, exciterHp2 {}, exciterLp {}, excDcX {}, excDcY {};
 
-    std::atomic<float> compGrDbAtomic { 0.0f };
-    std::atomic<float> glueGrDbAtomic { 0.0f };
+    std::atomic<float> compGrDbAtomic     { 0.0f };
+    std::atomic<float> glueGrDbAtomic     { 0.0f };
+    std::atomic<float> avgTotalGrDbAtomic { 0.0f };
 };
 
 } // namespace voxcraft::dsp
